@@ -212,6 +212,7 @@ model Customer {
   visits        Visit[]
   sessions      Session[]
   notifications Notification[]
+  pushDevices   PushSubscription[]
   smsMessages   SmsMessage[]
 
   @@index([name])
@@ -543,6 +544,28 @@ model Notification {
   customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
 
   @@index([customerId, createdAt(sort: Desc)])
+}
+
+/// A browser or phone that agreed to push notifications for one customer. The endpoint is the push service's address for that
+/// browser install: whoever holds it can send to it, so it is treated like a secret and never returned by the API.
+model PushSubscription {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  customerId String    @db.Uuid
+  endpoint   String    @unique
+  /// The browser's public key and auth secret, used to encrypt each message so only that browser can read it.
+  p256dh     String
+  auth       String
+  userAgent  String?
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  /// Refreshed whenever the app confirms the subscription is still live.
+  lastSeenAt DateTime  @default(now()) @db.Timestamptz(3)
+  lastPushAt DateTime? @db.Timestamptz(3)
+  /// Failed sends in a row. The subscription is dropped after a few, or at once when the push service says it is gone.
+  failures   Int       @default(0)
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
 }
 
 model SmsCampaign {

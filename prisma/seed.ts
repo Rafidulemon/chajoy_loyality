@@ -1,8 +1,9 @@
 /**
  * Seeds the database.
  *
- *  1. Reference data, always: ChaJoy's ten outlets (names and addresses are real; coordinates and opening hours are
+ *  1. Reference data, always: ChaJoy's outlets (names, addresses and coordinates from Google Maps; opening hours are
  *     placeholders until ChaJoy supplies them, decision D-06). The default program is created by a migration.
+ *     SEED_OUTLETS=refresh also brings existing outlets' names, addresses and coordinates up to date with lib/data.ts.
  *  2. Demo data, in development only: five staff, eight customers with a believable history, five offers and an SMS balance.
  *     It is built with the same functions the API uses (writeStamps, redeemVoucher, claimOffer), so every ledger row,
  *     counter and voucher obeys the real rules. Run `npm run db:seed` again any time: nothing is created twice.
@@ -30,6 +31,7 @@ import { branches as sampleBranches, offers as sampleOffers } from '@/lib/data';
 const HOUR = 3_600_000;
 
 async function seedBranches() {
+  const refresh = process.env.SEED_OUTLETS === 'refresh';
   let order = 0;
   for (const b of sampleBranches) {
     const data = {
@@ -43,11 +45,17 @@ async function seedBranches() {
       chipColor: b.chip,
       sortOrder: order++,
     };
-    // Created once and never overwritten: coordinates and hours are placeholders that ChaJoy corrects in Settings, and a
-    // re-run of the seed must not undo that.
-    await db().branch.upsert({ where: { slug: b.id }, create: { slug: b.id, openMinute: 11 * 60, closeMinute: 23 * 60, ...data }, update: {} });
+    // Created once and never overwritten, so a re-run of the seed cannot undo what ChaJoy changed. SEED_OUTLETS=refresh is
+    // the one exception: it rewrites the names, addresses, coordinates and order from lib/data.ts, and never the opening
+    // hours, the colour, the main outlet or whether the outlet is open.
+    const { nameBn, nameEn, addressBn, addressEn, latitude, longitude, sortOrder } = data;
+    await db().branch.upsert({
+      where: { slug: b.id },
+      create: { slug: b.id, openMinute: 11 * 60, closeMinute: 23 * 60, ...data },
+      update: refresh ? { nameBn, nameEn, addressBn, addressEn, latitude, longitude, sortOrder } : {},
+    });
   }
-  console.log(`outlets: ${sampleBranches.length}`);
+  console.log(`outlets: ${sampleBranches.length}${refresh ? ' (names, addresses and coordinates refreshed)' : ''}`);
 }
 
 // ---------------------------------------------------------------------------------------------

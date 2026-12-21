@@ -76,15 +76,16 @@ export function IconChip({ color, children, size = 40, className }: { color: str
   );
 }
 
-export function Switch({ checked, onChange, label }: { checked: boolean; onChange: (value: boolean) => void; label: string }) {
+export function Switch({ checked, onChange, label, disabled = false }: { checked: boolean; onChange: (value: boolean) => void; label: string; disabled?: boolean }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={cn('flex h-8 w-[52px] shrink-0 items-center rounded-full p-[3px] transition-colors', checked ? 'justify-end bg-brand' : 'justify-start bg-line2')}
+      className={cn('flex h-8 w-[52px] shrink-0 items-center rounded-full p-[3px] transition-colors disabled:cursor-not-allowed disabled:opacity-50', checked ? 'justify-end bg-brand' : 'justify-start bg-line2')}
     >
       <span className="size-[26px] rounded-full bg-white shadow" />
     </button>
@@ -168,7 +169,7 @@ export function Field({ id, label, hint, error, children }: { id: string; label:
 }
 
 export function Notice({ tone = 'ok', children }: { tone?: 'ok' | 'warn' | 'danger'; children: ReactNode }) {
-  const cls = { ok: 'bg-aqua-soft text-ok', warn: 'bg-tangerine-soft text-warn', danger: 'bg-danger-soft text-danger' }[tone];
+  const cls = { ok: 'bg-brand-soft text-brand-ink', warn: 'bg-tangerine-soft text-warn', danger: 'bg-danger-soft text-danger' }[tone];
   return (
     <p role="status" className={cn('rounded-2xl px-4 py-3 text-[15px] font-bold', cls)}>
       {children}

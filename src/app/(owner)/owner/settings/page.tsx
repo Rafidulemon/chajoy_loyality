@@ -184,8 +184,8 @@ export default function SettingsPage() {
         <div className="flex min-w-0 flex-[2_1_320px] flex-col gap-[18px]">
           <Card className="px-5 py-2">
             <div className="my-3 flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">{tx('গ্রাহকের অভিজ্ঞতা', 'Customer experience')}</h2><PreviewBadge /></div>
-            <SwitchRow icon={<Send size={18} aria-hidden="true" />} color="#F5D900" label={tx('Stamp পেলে SMS', 'SMS on every stamp')} sub={tx('প্রতিটি Stamp-এ ১টি SMS খরচ হবে', 'Uses 1 SMS per stamp')} checked={smsStamp} onChange={setSmsStamp} />
-            <SwitchRow icon={<Gift size={18} aria-hidden="true" />} color="#FF8A9A" label={tx('Reward রেডি হলে SMS', 'SMS when reward is ready')} sub={tx('গ্রাহককে দোকানে ফিরিয়ে আনে', 'Brings customers back to claim it')} checked={smsReady} onChange={setSmsReady} />
+            <SwitchRow icon={<Send size={18} aria-hidden="true" />} color="#F5D900" label={tx('স্ট্যাম্প পেলে SMS', 'SMS on every stamp')} sub={tx('প্রতিটি স্ট্যাম্পে ১টি SMS খরচ হবে', 'Uses 1 SMS per stamp')} checked={smsStamp} onChange={setSmsStamp} />
+            <SwitchRow icon={<Gift size={18} aria-hidden="true" />} color="#FF8A9A" label={tx('রিওয়ার্ড রেডি হলে SMS', 'SMS when reward is ready')} sub={tx('গ্রাহককে দোকানে ফিরিয়ে আনে', 'Brings customers back to claim it')} checked={smsReady} onChange={setSmsReady} />
             <SwitchRow icon={<QrCode size={18} aria-hidden="true" />} color="#8FE3D8" label={tx('QR স্ক্যান করে নিজে যোগ দেওয়া', 'Customers join by scanning')} sub={tx('কাউন্টারের QR থেকে সরাসরি কার্ড', 'Get a card straight from the counter QR')} checked={selfJoin} onChange={setSelfJoin} />
             <div className="flex min-h-16 flex-wrap items-center gap-3 border-t border-line py-2">
               <span className="flex-[1_1_140px] font-semibold">{tx('গ্রাহকের SMS-এর ভাষা', 'Customer SMS language')}</span>

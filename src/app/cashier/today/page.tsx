@@ -13,10 +13,10 @@ export default function CashierToday() {
   const today = useToday();
   const { stats } = today;
   const rows = [
-    [tx('দেওয়া Stamp', 'Stamps given'), stats.stamps],
-    [tx('দেওয়া Reward', 'Rewards given'), stats.rewards],
+    [tx('দেওয়া স্ট্যাম্প', 'Stamps given'), stats.stamps],
+    [tx('দেওয়া রিওয়ার্ড', 'Rewards given'), stats.rewards],
     [tx('নতুন গ্রাহক', 'New customers'), stats.newCustomers],
-    [tx('বাতিল করা Stamp', 'Stamps cancelled'), stats.cancelled],
+    [tx('বাতিল করা স্ট্যাম্প', 'Stamps cancelled'), stats.cancelled],
   ] as const;
 
   return (

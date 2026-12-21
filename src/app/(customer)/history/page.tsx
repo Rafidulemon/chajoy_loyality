@@ -4,7 +4,9 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { ActivityBadge } from '@/components/activity-badge';
+import { EmptyState } from '@/components/empty-state';
 import { Button, IconChip, Segmented } from '@/components/ui';
+import { PenguinLoader } from '@/components/penguin-loader';
 import { useHistory } from '@/lib/api/history';
 import type { ActivityType } from '@/lib/data';
 import { useI18n } from '@/lib/i18n';
@@ -19,14 +21,14 @@ export default function HistoryPage() {
   const { items: all, loading, hasMore, loadingMore, loadMore } = useHistory(25);
   const items = all.filter((h) => filter === 'all' || h.type === filter);
   const totals = [
-    { label: tx('মোট Stamp', 'Total stamps'), value: lifetime, bg: 'var(--tangerine-soft)' },
-    { label: tx('নেওয়া Reward', 'Rewards'), value: earned, bg: 'var(--rose-soft)' },
-    { label: tx('ভিজিট', 'Visits'), value: visits, bg: 'var(--aqua-soft)' },
+    { label: tx('মোট স্ট্যাম্প', 'Total stamps'), value: lifetime, bg: 'var(--tangerine-soft)' },
+    { label: tx('নেওয়া রিওয়ার্ড', 'Rewards'), value: earned, bg: 'var(--rose-soft)' },
+    { label: tx('ভিজিট', 'Visits'), value: visits, bg: 'var(--brand-soft)' },
   ];
   const style: Record<ActivityType, { chip: string; mark: string }> = {
     stamp: { chip: '#F5D900', mark: '+' },
     reward: { chip: '#FF8A9A', mark: '★' },
-    join: { chip: '#8FE3D8', mark: '✓' },
+    join: { chip: '#C5E47D', mark: '✓' },
   };
 
   return (
@@ -37,7 +39,7 @@ export default function HistoryPage() {
       </Link>
       <div>
         <h1 className="font-display text-[clamp(26px,4vw,36px)] font-bold leading-tight">{tx('ইতিহাস', 'History')}</h1>
-        <p className="text-[15px] text-muted">{tx('আপনার সব Stamp ও Reward এক জায়গায়', 'All your stamps and rewards in one place')}</p>
+        <p className="text-[15px] text-muted">{tx('আপনার সব স্ট্যাম্প ও রিওয়ার্ড এক জায়গায়', 'All your stamps and rewards in one place')}</p>
       </div>
       <div className="grid grid-cols-3 gap-2.5">
         {totals.map((t) => (
@@ -54,17 +56,15 @@ export default function HistoryPage() {
         onChange={setFilter}
         options={[
           { value: 'all', label: tx('সব', 'All') },
-          { value: 'stamp', label: tx('Stamp', 'Stamps') },
-          { value: 'reward', label: tx('Reward', 'Rewards') },
+          { value: 'stamp', label: tx('স্ট্যাম্প', 'Stamps') },
+          { value: 'reward', label: tx('রিওয়ার্ড', 'Rewards') },
         ]}
       />
       <section aria-label={tx('ইতিহাস', 'History')} className="rounded-card border border-line bg-surface px-5 pb-3 pt-2">
         {loading && (
-          <div role="status" aria-label={tx('লোড হচ্ছে', 'Loading')} className="flex flex-col gap-3 py-4">
-            {[0, 1, 2, 3].map((i) => <div key={i} className="h-12 animate-pulse rounded-xl bg-surface2" />)}
-          </div>
+          <PenguinLoader className="py-8" />
         )}
-        {!loading && items.length === 0 && <p className="py-6 text-center text-muted">{tx('এখনো কিছু নেই', 'Nothing here yet')}</p>}
+        {!loading && items.length === 0 && <EmptyState plain className="py-6">{tx('এখনো কিছু নেই। যেকোনো আউটলেটে QR দেখিয়ে প্রথম স্ট্যাম্প নিন।', 'Nothing here yet. Show your QR at any outlet to get your first stamp.')}</EmptyState>}
         {items.map((h, i) => {
           const showGroup = i === 0 || items[i - 1].group.en !== h.group.en;
           return (

@@ -163,7 +163,7 @@ export default function ProgramPage() {
     <>
       <OwnerHeader
         title={tx('লয়্যালটি কার্ড', 'Loyalty card')}
-        subtitle={tx('গ্রাহক কীভাবে Stamp ও Reward পাবেন তা ঠিক করুন', 'Decide how customers earn stamps and rewards')}
+        subtitle={tx('গ্রাহক কীভাবে স্ট্যাম্প ও রিওয়ার্ড পাবেন তা ঠিক করুন', 'Decide how customers earn stamps and rewards')}
         actions={
           canEdit ? (
             <Button size="sm" onClick={() => void save()} disabled={!changed || !program?.items.length || saving || needsReload}>
@@ -184,7 +184,7 @@ export default function ProgramPage() {
           {tx('সেভ হয়েছে। সব গ্রাহকের কার্ড এখন এই প্রোগ্রাম অনুযায়ী চলছে।', 'Saved. Every customer’s card now follows this program.')}
           {saved.cards > 0 &&
             ` ${tx(
-              `${n(saved.cards)} জনের কার্ড সম্পূর্ণ হয়েছে এবং ${n(saved.vouchers)}টি Reward ভাউচার দেওয়া হয়েছে।`,
+              `${n(saved.cards)} জনের কার্ড সম্পূর্ণ হয়েছে এবং ${n(saved.vouchers)}টি রিওয়ার্ড ভাউচার দেওয়া হয়েছে।`,
               `${saved.cards} customer${saved.cards === 1 ? '' : 's'} completed their card and ${saved.vouchers} reward voucher${saved.vouchers === 1 ? ' was' : 's were'} issued.`,
             )}`}
         </Notice>
@@ -222,7 +222,7 @@ export default function ProgramPage() {
                 </Field>
               </div>
               <Stepper
-                label={tx('Reward-এর জন্য Stamp', 'Stamps for a reward')}
+                label={tx('রিওয়ার্ডের জন্য স্ট্যাম্প', 'Stamps for a reward')}
                 value={n(program.total)}
                 onDecrease={() => edit({ total: Math.max(4, program.total - 1) })}
                 onIncrease={() => edit({ total: Math.min(20, program.total + 1) })}
@@ -232,7 +232,7 @@ export default function ProgramPage() {
               {impact && impact.cards > 0 && (
                 <Notice tone="warn">
                   {tx(
-                    `${n(impact.cards)} জনের কাছে এখনই ${n(program.total)}টি বা তার বেশি Stamp আছে। সেভ করলে তাঁরা কার্ড সম্পূর্ণ করে Reward ভাউচার পাবেন${impact.vouchers > impact.cards ? ` (মোট ${n(impact.vouchers)}টি ভাউচার)` : ''}।`,
+                    `${n(impact.cards)} জনের কাছে এখনই ${n(program.total)}টি বা তার বেশি স্ট্যাম্প আছে। সেভ করলে তাঁরা কার্ড সম্পূর্ণ করে রিওয়ার্ড ভাউচার পাবেন${impact.vouchers > impact.cards ? ` (মোট ${n(impact.vouchers)}টি ভাউচার)` : ''}।`,
                     `${impact.cards} customer${impact.cards === 1 ? ' has' : 's have'} ${program.total} or more stamps already. They complete their card and get a reward voucher when you save${impact.vouchers > impact.cards ? ` (${impact.vouchers} vouchers in all)` : ''}.`,
                   )}
                 </Notice>
@@ -240,13 +240,13 @@ export default function ProgramPage() {
               {impactError && !impact && (
                 <Notice tone="warn">
                   {tx(
-                    `কতজনের কার্ড সম্পূর্ণ হবে তা এখন দেখা যাচ্ছে না। যাঁদের কাছে ${n(program.total)}টি বা তার বেশি Stamp আছে, সেভ করলে তাঁদের কার্ড সম্পূর্ণ হয়ে যাবে।`,
+                    `কতজনের কার্ড সম্পূর্ণ হবে তা এখন দেখা যাচ্ছে না। যাঁদের কাছে ${n(program.total)}টি বা তার বেশি স্ট্যাম্প আছে, সেভ করলে তাঁদের কার্ড সম্পূর্ণ হয়ে যাবে।`,
                     `Could not check how many customers this affects. Anyone with ${program.total} or more stamps completes their card when you save.`,
                   )}
                 </Notice>
               )}
               <fieldset>
-                <legend className="font-bold">{tx('Reward আইটেম', 'Reward items')}</legend>
+                <legend className="font-bold">{tx('রিওয়ার্ড আইটেম', 'Reward items')}</legend>
                 <p className="mb-2.5 text-[13px] text-muted">{tx('গ্রাহক এর মধ্যে থেকে একটি বেছে নেবেন। আগে দেওয়া ভাউচারে আগের আইটেমই থাকবে।', 'Customers pick one of these. Vouchers already issued keep the items they had.')}</p>
                 <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-2.5">
                   {REWARD_ITEMS.map((it) => {
@@ -266,24 +266,24 @@ export default function ProgramPage() {
                     );
                   })}
                 </div>
-                {!program.items.length && <p role="alert" className="mt-2 text-[13px] font-semibold text-danger">{tx('অন্তত একটি Reward বেছে নিন', 'Pick at least one reward')}</p>}
+                {!program.items.length && <p role="alert" className="mt-2 text-[13px] font-semibold text-danger">{tx('অন্তত একটি রিওয়ার্ড বেছে নিন', 'Pick at least one reward')}</p>}
               </fieldset>
             </Card>
             <Card className="flex flex-col gap-4">
-              <h2 className="text-lg font-bold">{tx('Stamp পাওয়ার নিয়ম', 'Earning rules')}</h2>
+              <h2 className="text-lg font-bold">{tx('স্ট্যাম্প পাওয়ার নিয়ম', 'Earning rules')}</h2>
               <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-4">
                 <Field id="min" label={tx('ন্যূনতম কেনাকাটা (৳)', 'Minimum purchase (৳)')} hint={tx('ক্যাশিয়ারের স্ক্রিনে দেখায়', 'Shown on the cashier’s screen')}>
                   <input id="min" type="number" min={0} max={100000} step={10} inputMode="numeric" value={program.minPurchase} onChange={(e) => edit({ minPurchase: Math.min(100_000, Math.max(0, Number(e.target.value) || 0)) })} className={inputClass} />
                 </Field>
                 <Field id="daily" label={tx('দিনে সর্বোচ্চ', 'Daily limit')} hint={tx('এর বেশি দিতে ক্যাশিয়ারকে ম্যানেজারের PIN দিতে হবে', 'A cashier needs a manager’s PIN to go over this')}>
                   <select id="daily" value={program.dailyLimit} onChange={(e) => edit({ dailyLimit: Number(e.target.value) })} className={inputClass}>
-                    <option value={1}>{tx('১টি Stamp', '1 stamp')}</option>
-                    <option value={2}>{tx('২টি Stamp', '2 stamps')}</option>
-                    <option value={3}>{tx('৩টি Stamp', '3 stamps')}</option>
+                    <option value={1}>{tx('১টি স্ট্যাম্প', '1 stamp')}</option>
+                    <option value={2}>{tx('২টি স্ট্যাম্প', '2 stamps')}</option>
+                    <option value={3}>{tx('৩টি স্ট্যাম্প', '3 stamps')}</option>
                     <option value={0}>{tx('সীমা নেই', 'No limit')}</option>
                   </select>
                 </Field>
-                <Field id="exp" label={tx('Stamp-এর মেয়াদ', 'Stamp expiry')} hint={tx('গ্রাহকের কার্ডের নিয়মে দেখায়', 'Shown in the customer’s card rules')}>
+                <Field id="exp" label={tx('স্ট্যাম্পের মেয়াদ', 'Stamp expiry')} hint={tx('গ্রাহকের কার্ডের নিয়মে দেখায়', 'Shown in the customer’s card rules')}>
                   <select id="exp" value={program.expiryDays} onChange={(e) => edit({ expiryDays: Number(e.target.value) })} className={inputClass}>
                     <option value={30}>{tx('৩০ দিন', '30 days')}</option>
                     <option value={60}>{tx('৬০ দিন', '60 days')}</option>
@@ -293,12 +293,12 @@ export default function ProgramPage() {
                 </Field>
               </div>
               <div>
-                <SwitchRow icon={<Gift size={18} aria-hidden="true" />} color="#8FE3D8" label={tx('স্বাগতম বোনাস', 'Welcome bonus')} sub={tx('নতুন গ্রাহক যোগ দিলেই ১টি Stamp', '1 free stamp when a customer joins')} checked={program.welcome} onChange={(v) => edit({ welcome: v })} />
+                <SwitchRow icon={<Gift size={18} aria-hidden="true" />} color="#8FE3D8" label={tx('স্বাগতম বোনাস', 'Welcome bonus')} sub={tx('নতুন গ্রাহক যোগ দিলেই ১টি স্ট্যাম্প', '1 free stamp when a customer joins')} checked={program.welcome} onChange={(v) => edit({ welcome: v })} />
                 <fieldset disabled={birthdayGone} className={cn('m-0 min-w-0 border-0 p-0', birthdayGone && 'opacity-60')}>
                   <SwitchRow
                     icon={<Cake size={18} aria-hidden="true" />}
                     color="#FF8FB1"
-                    label={tx('জন্মদিনের Reward', 'Birthday reward')}
+                    label={tx('জন্মদিনের রিওয়ার্ড', 'Birthday reward')}
                     sub={birthdayGone ? tx('অফার স্ক্রিনে এই অফারটি মুছে ফেলা হয়েছে', 'This offer was deleted on the Offers screen') : tx('অফার বারে জন্মদিনের অফার চালু বা বন্ধ করে', 'Turns the birthday offer on or off')}
                     checked={birthday}
                     onChange={(v) => update((e) => ({ ...e, birthday: v }))}
@@ -308,8 +308,8 @@ export default function ProgramPage() {
                   <SwitchRow
                     icon={<Star size={18} aria-hidden="true" />}
                     color="#F5D900"
-                    label={tx('ডাবল Stamp দিন', 'Double stamp day')}
-                    sub={doubleGone ? tx('অফার স্ক্রিনে এই অফারটি মুছে ফেলা হয়েছে', 'This offer was deleted on the Offers screen') : tx('অফার বারে ডাবল Stamp অফার চালু বা বন্ধ করে', 'Turns the double-stamp offer on or off')}
+                    label={tx('ডাবল স্ট্যাম্প দিন', 'Double stamp day')}
+                    sub={doubleGone ? tx('অফার স্ক্রিনে এই অফারটি মুছে ফেলা হয়েছে', 'This offer was deleted on the Offers screen') : tx('অফার বারে ডাবল স্ট্যাম্প অফার চালু বা বন্ধ করে', 'Turns the double-stamp offer on or off')}
                     checked={doubleDay}
                     onChange={(v) => update((e) => ({ ...e, doubleDay: v }))}
                   />

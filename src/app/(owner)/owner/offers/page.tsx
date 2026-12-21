@@ -18,9 +18,9 @@ import { cn } from '@/lib/cn';
 const t = (bn: string, en: string): Text => ({ bn, en });
 
 const KINDS: Record<OfferKind, { label: Text; tone: Tone; hint: Text }> = {
-  stamp: { label: t('বোনাস Stamp', 'Bonus stamp'), tone: 'brand', hint: t('গ্রাহক অ্যাপে নিলে Stamp সরাসরি কার্ডে যোগ হয়', 'Customers claim it in the app and the stamp lands on their card') },
-  voucher: { label: t('ফ্রি আইটেম', 'Free item'), tone: 'ok', hint: t('নিলে গ্রাহকের Reward-এ একটি ভাউচার যোগ হয়', 'Claiming adds a voucher to their Rewards') },
-  double: { label: t('ডাবল Stamp', 'Double stamps'), tone: 'warn', hint: t('নিজে থেকেই প্রযোজ্য, ক্যাশিয়ার দ্বিগুণ Stamp দেন', 'Applies by itself, the cashier gives double') },
+  stamp: { label: t('বোনাস স্ট্যাম্প', 'Bonus stamp'), tone: 'brand', hint: t('গ্রাহক অ্যাপে নিলে স্ট্যাম্প সরাসরি কার্ডে যোগ হয়', 'Customers claim it in the app and the stamp lands on their card') },
+  voucher: { label: t('ফ্রি আইটেম', 'Free item'), tone: 'ok', hint: t('নিলে গ্রাহকের রিওয়ার্ডে একটি ভাউচার যোগ হয়', 'Claiming adds a voucher to their Rewards') },
+  double: { label: t('ডাবল স্ট্যাম্প', 'Double stamps'), tone: 'warn', hint: t('নিজে থেকেই প্রযোজ্য, ক্যাশিয়ার দ্বিগুণ স্ট্যাম্প দেন', 'Applies by itself, the cashier gives double') },
   info: { label: t('কাউন্টারে', 'At the counter'), tone: 'info', hint: t('এমন ডিল যা গ্রাহক কাউন্টারে দেখান', 'A deal customers just show at the counter') },
   birthday: { label: t('জন্মদিন', 'Birthday'), tone: 'rose', hint: t('গ্রাহকের জন্মদিনের সপ্তাহে খুলে যায়', 'Unlocks in each customer’s birthday week') },
 };
@@ -40,7 +40,7 @@ const FIELDS: Record<string, Text> = {
   title: t('শিরোনাম', 'Title'),
   body: t('বিবরণ', 'Description'),
   terms: t('শর্তাবলী', 'Terms'),
-  bonusStamps: t('বোনাস Stamp', 'Bonus stamps'),
+  bonusStamps: t('বোনাস স্ট্যাম্প', 'Bonus stamps'),
   reward: t('ভাউচারের নাম', 'Voucher name'),
   voucherDays: t('ভাউচারের মেয়াদ', 'Voucher valid for'),
   runDays: t('কতদিন চলবে', 'Runs for'),
@@ -97,10 +97,10 @@ function toDraft(o: AdminOfferRow): Draft {
 
 /** The terms shown on the offer card, written from the settings so management does not have to. */
 function termsFor(d: Draft): Text[] {
-  if (d.kind === 'stamp') return [t('প্রতি গ্রাহক একবারই নিতে পারবেন', 'One claim per customer'), t('Stamp সরাসরি আপনার কার্ডে যোগ হবে', 'The stamp is added straight to your card')];
+  if (d.kind === 'stamp') return [t('প্রতি গ্রাহক একবারই নিতে পারবেন', 'One claim per customer'), t('স্ট্যাম্প সরাসরি আপনার কার্ডে যোগ হবে', 'The stamp is added straight to your card')];
   if (d.kind === 'voucher') return [t(`নেওয়ার ${bnDigits(String(d.voucherDays))} দিনের মধ্যে ব্যবহার করতে হবে`, `Use within ${d.voucherDays} days of claiming`), t('প্রতি ভিজিটে ১টি', 'One per visit')];
   if (d.kind === 'double') return [t('অন্য অফারের সাথে মেশানো যাবে না', 'Cannot be combined with other offers')];
-  return [t('সীমিত সময়ের জন্য', 'Limited time only'), t('Stamp যথারীতি পাবেন', 'Stamps are earned as usual')];
+  return [t('সীমিত সময়ের জন্য', 'Limited time only'), t('স্ট্যাম্প যথারীতি পাবেন', 'Stamps are earned as usual')];
 }
 
 /** Bangla is optional in the form: the English text stands in for it. */
@@ -349,7 +349,7 @@ export default function OffersAdminPage() {
 
                 {draft.kind === 'stamp' && (
                   <Stepper
-                    label={tx('বোনাস Stamp', 'Bonus stamps')}
+                    label={tx('বোনাস স্ট্যাম্প', 'Bonus stamps')}
                     value={n(draft.stamps)}
                     onDecrease={() => setStamps(Math.max(1, draft.stamps - 1))}
                     onIncrease={() => setStamps(Math.min(3, draft.stamps + 1))}
@@ -403,7 +403,7 @@ export default function OffersAdminPage() {
               <h2 className="text-lg font-bold">{tx('কীভাবে কাজ করে', 'How offers work')}</h2>
               <ul className="list-disc space-y-2 pl-5 text-[15px] text-muted">
                 <li>{tx('চালু অফারগুলো গ্রাহক অ্যাপের হেডারের নিচের চকচকে বারে ঘুরে ঘুরে দেখায়।', 'Live offers rotate in the glossy bar under the customer app’s header.')}</li>
-                <li>{tx('বোনাস Stamp ও ফ্রি আইটেম গ্রাহক অ্যাপেই নিতে পারেন।', 'Customers claim bonus-stamp and free-item offers right in the app.')}</li>
+                <li>{tx('বোনাস স্ট্যাম্প ও ফ্রি আইটেম গ্রাহক অ্যাপেই নিতে পারেন।', 'Customers claim bonus-stamp and free-item offers right in the app.')}</li>
                 <li>{tx('বন্ধ রাখলে অফারটি গ্রাহকের কাছে আর দেখাবে না, সব হিসাব থেকে যাবে।', 'Pausing hides an offer from customers and keeps its numbers.')}</li>
                 <li>{tx('“SMS” চাপলে অফারটি দিয়ে একটি মেসেজ তৈরি হয়ে যাবে।', '“SMS” drafts a text message about the offer for you.')}</li>
               </ul>

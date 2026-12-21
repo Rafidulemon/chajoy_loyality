@@ -120,8 +120,8 @@ export function toCustomer(c: CustomerRowDto, now = Date.now()): Customer {
   };
 }
 
-const stampWord = (n: number): Text => ({ bn: `${bnDigits(String(Math.abs(n)))}টি Stamp`, en: `${Math.abs(n)} stamp${Math.abs(n) === 1 ? '' : 's'}` });
-const signed = (n: number): Text => ({ bn: `${n > 0 ? '+' : '−'}${bnDigits(String(Math.abs(n)))}টি Stamp`, en: `${n > 0 ? '+' : '−'}${Math.abs(n)} stamp${Math.abs(n) === 1 ? '' : 's'}` });
+const stampWord = (n: number): Text => ({ bn: `${bnDigits(String(Math.abs(n)))}টি স্ট্যাম্প`, en: `${Math.abs(n)} stamp${Math.abs(n) === 1 ? '' : 's'}` });
+const signed = (n: number): Text => ({ bn: `${n > 0 ? '+' : '−'}${bnDigits(String(Math.abs(n)))}টি স্ট্যাম্প`, en: `${n > 0 ? '+' : '−'}${Math.abs(n)} stamp${Math.abs(n) === 1 ? '' : 's'}` });
 
 /** A line of the customer's own history (the History, Card and Card details screens). */
 export function toHistoryItem(a: ActivityDto, now = Date.now()): HistoryItem {
@@ -129,22 +129,23 @@ export function toHistoryItem(a: ActivityDto, now = Date.now()): HistoryItem {
   const group = groupLabel(at, now);
   const time = group.en === 'Today' ? clock(at) : day(at);
   const where = a.branch ? { bn: ` · ${a.branch.bn}`, en: ` · ${a.branch.en}` } : { bn: '', en: '' };
-  const title = a.title ?? t('Reward', 'Reward');
+  const title = a.title ?? t('রিওয়ার্ড', 'Reward');
   switch (a.kind) {
     case 'stamp':
-      return { group, type: 'stamp', detail: t(`চা জয়${where.bn}`, `ChaJoy${where.en}`), time, count: a.count };
+      // The row's badge says how many stamps; the text says where. ChaJoy is the only brand, so it is not repeated.
+      return { group, type: 'stamp', detail: t(`ভিজিট${where.bn}`, `Visit${where.en}`), time, count: a.count };
     case 'undo':
-      return { group, type: 'stamp', detail: t('Stamp বাতিল', 'Stamp cancelled'), time, count: a.count };
+      return { group, type: 'stamp', detail: t('স্ট্যাম্প বাতিল', 'Stamp cancelled'), time, count: a.count };
     case 'welcome':
       return { group, type: 'stamp', detail: t('স্বাগতম বোনাস', 'Welcome bonus'), time, count: a.count };
     case 'offer-bonus':
-      return { group, type: 'stamp', detail: t(`বোনাস Stamp · ${a.title?.bn ?? ''}`, `Bonus stamp · ${a.title?.en ?? ''}`), time, count: a.count };
+      return { group, type: 'stamp', detail: t(`বোনাস স্ট্যাম্প · ${a.title?.bn ?? ''}`, `Bonus stamp · ${a.title?.en ?? ''}`), time, count: a.count };
     case 'adjust':
       return { group, type: 'stamp', detail: t('চা জয় সমন্বয়', 'Adjusted by ChaJoy'), time, count: a.count };
     case 'reward-unlocked':
-      return { group, type: 'reward', detail: t(`Reward আনলক: ${title.bn}`, `Reward unlocked: ${title.en}`), time };
+      return { group, type: 'reward', detail: t(`রিওয়ার্ড আনলক: ${title.bn}`, `Reward unlocked: ${title.en}`), time };
     case 'reward-redeemed':
-      return { group, type: 'reward', detail: a.item ? t(`Reward নেওয়া হয়েছে: ${title.bn} · ${a.item.bn}`, `Redeemed: ${title.en} · ${a.item.en}`) : t(`Reward নেওয়া হয়েছে: ${title.bn}`, `Redeemed: ${title.en}`), time };
+      return { group, type: 'reward', detail: a.item ? t(`রিওয়ার্ড নেওয়া হয়েছে: ${title.bn} · ${a.item.bn}`, `Redeemed: ${title.en} · ${a.item.en}`) : t(`রিওয়ার্ড নেওয়া হয়েছে: ${title.bn}`, `Redeemed: ${title.en}`), time };
     case 'joined':
       return { group, type: 'join', detail: t('নতুন কার্ড', 'New card'), time };
   }
@@ -175,18 +176,18 @@ export function toTimelineEntry(a: ActivityDto, now = Date.now()) {
       mark = count < 0 ? '−' : '+';
       break;
     case 'reward-unlocked':
-      what = t(`Reward আনলক: ${a.title?.bn ?? ''}`, `Reward unlocked: ${a.title?.en ?? ''}`);
+      what = t(`রিওয়ার্ড আনলক: ${a.title?.bn ?? ''}`, `Reward unlocked: ${a.title?.en ?? ''}`);
       color = '#FF8A9A';
       mark = '★';
       break;
     case 'reward-redeemed':
-      what = t(`Reward দেওয়া হয়েছে: ${a.item?.bn ?? a.title?.bn ?? ''}`, `Reward given: ${a.item?.en ?? a.title?.en ?? ''}`);
+      what = t(`রিওয়ার্ড দেওয়া হয়েছে: ${a.item?.bn ?? a.title?.bn ?? ''}`, `Reward given: ${a.item?.en ?? a.title?.en ?? ''}`);
       color = '#FF8A9A';
       mark = '✓';
       break;
     case 'joined':
       what = t('কার্ডে যোগ দিয়েছেন', 'Joined the card');
-      color = '#8FE3D8';
+      color = '#C5E47D';
       mark = '✓';
       break;
   }
@@ -222,10 +223,10 @@ export function toFeedLine(f: FeedItemDto, now = Date.now()) {
       action = t(`${signed(count).bn} · সমন্বয়`, `${signed(count).en} · adjusted`);
       break;
     case 'reward-unlocked':
-      action = t('কার্ড সম্পূর্ণ · Reward আনলক', 'Card complete · Reward unlocked');
+      action = t('কার্ড সম্পূর্ণ · রিওয়ার্ড আনলক', 'Card complete · Reward unlocked');
       break;
     case 'reward-redeemed':
-      action = t(`Reward · ${(f.item ?? f.title)?.bn ?? ''}`, `Reward · ${(f.item ?? f.title)?.en ?? ''}`);
+      action = t(`রিওয়ার্ড · ${(f.item ?? f.title)?.bn ?? ''}`, `Reward · ${(f.item ?? f.title)?.en ?? ''}`);
       break;
     case 'joined':
       action = t('নতুন গ্রাহক', 'New customer');

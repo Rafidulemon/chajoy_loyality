@@ -60,7 +60,7 @@ function Overview({ d, canEditProgram }: { d: DashboardDto; canEditProgram: bool
   // The change in stamps against the 30 days before. With nothing before, there is no percentage to give, so say that.
   let stampsNote: string;
   if (t.stampsPrevious <= 0) {
-    stampsNote = tx('আগের ৩০ দিনে কোনো Stamp ছিল না', 'No stamps in the previous 30 days');
+    stampsNote = tx('আগের ৩০ দিনে কোনো স্ট্যাম্প ছিল না', 'No stamps in the previous 30 days');
   } else {
     const pct = Math.round(((t.stamps - t.stampsPrevious) / t.stampsPrevious) * 100);
     const sign = pct > 0 ? '+' : '−';
@@ -77,8 +77,8 @@ function Overview({ d, canEditProgram }: { d: DashboardDto; canEditProgram: bool
       chipFg: '#171717',
       Icon: UserRound,
     },
-    { label: tx('দেওয়া Stamp', 'Stamps given'), value: n(t.stamps), note: stampsNote, bg: 'var(--tangerine-soft)', chip: '#F5D900', chipFg: '#171717', Icon: Check },
-    { label: tx('রিডিম হওয়া Reward', 'Rewards redeemed'), value: n(t.rewardsRedeemed), note: tx('গত ৩০ দিনে', 'In the last 30 days'), bg: 'var(--rose-soft)', chip: '#FF5D73', chipFg: '#171717', Icon: Star },
+    { label: tx('দেওয়া স্ট্যাম্প', 'Stamps given'), value: n(t.stamps), note: stampsNote, bg: 'var(--tangerine-soft)', chip: '#F5D900', chipFg: '#171717', Icon: Check },
+    { label: tx('রিডিম হওয়া রিওয়ার্ড', 'Rewards redeemed'), value: n(t.rewardsRedeemed), note: tx('গত ৩০ দিনে', 'In the last 30 days'), bg: 'var(--rose-soft)', chip: '#FF5D73', chipFg: '#171717', Icon: Star },
     {
       label: tx('ফিরে আসার হার', 'Return rate'),
       value: t.activeMembers === 0 ? '—' : `${n(Math.round(t.returnRate * 100))}%`,
@@ -138,7 +138,7 @@ function Overview({ d, canEditProgram }: { d: DashboardDto; canEditProgram: bool
           <div className="flex items-center justify-between gap-2"><h2 className="text-lg font-bold">{tx('চলমান প্রোগ্রাম', 'Active program')}</h2><Badge tone="solidAqua">{tx('চালু', 'Live')}</Badge></div>
           <div className="relative overflow-hidden rounded-[18px] p-4" style={{ background: shop.color, color: shop.fg }}>
             <span aria-hidden="true" className="absolute -right-8 -top-8 size-[100px] rounded-full" style={{ background: shop.deco1 }} />
-            <p className="relative pr-12 font-display text-lg font-bold">{tx(`${n(shop.total)}টি Stamp = ${shop.reward.bn}`, `${shop.total} stamps = ${shop.reward.en}`)}</p>
+            <p className="relative pr-12 font-display text-lg font-bold">{tx(`${n(shop.total)}টি স্ট্যাম্প = ${shop.reward.bn}`, `${shop.total} stamps = ${shop.reward.en}`)}</p>
             <div className="relative mt-3 grid gap-1" style={{ gridTemplateColumns: `repeat(${Math.min(shop.total, 10)}, minmax(0, 1fr))` }}>
               {Array.from({ length: shop.total }, (_, i) => {
                 const last = i === shop.total - 1;
@@ -149,8 +149,8 @@ function Overview({ d, canEditProgram }: { d: DashboardDto; canEditProgram: bool
           </div>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-sm">
             <dt className="text-muted">{tx('ন্যূনতম কেনাকাটা', 'Minimum purchase')}</dt><dd className="text-right font-bold">৳{n(program.minPurchase)}</dd>
-            <dt className="text-muted">{tx('প্রতি দিনে', 'Per day')}</dt><dd className="text-right font-bold">{program.dailyLimit === 0 ? tx('সীমা নেই', 'No limit') : tx(`সর্বোচ্চ ${n(program.dailyLimit)}টি Stamp`, `Max ${program.dailyLimit} stamp${program.dailyLimit > 1 ? 's' : ''}`)}</dd>
-            <dt className="text-muted">{tx('Stamp-এর মেয়াদ', 'Stamp expiry')}</dt><dd className="text-right font-bold">{program.expiryDays === 0 ? tx('কখনো না', 'Never') : tx(`${n(program.expiryDays)} দিন`, `${program.expiryDays} days`)}</dd>
+            <dt className="text-muted">{tx('প্রতি দিনে', 'Per day')}</dt><dd className="text-right font-bold">{program.dailyLimit === 0 ? tx('সীমা নেই', 'No limit') : tx(`সর্বোচ্চ ${n(program.dailyLimit)}টি স্ট্যাম্প`, `Max ${program.dailyLimit} stamp${program.dailyLimit > 1 ? 's' : ''}`)}</dd>
+            <dt className="text-muted">{tx('স্ট্যাম্পের মেয়াদ', 'Stamp expiry')}</dt><dd className="text-right font-bold">{program.expiryDays === 0 ? tx('কখনো না', 'Never') : tx(`${n(program.expiryDays)} দিন`, `${program.expiryDays} days`)}</dd>
             <dt className="text-muted">{tx('সক্রিয় কার্ড (৩০ দিন)', 'Active cards (30 days)')}</dt><dd className="text-right font-bold">{n(t.activeMembers)}</dd>
           </dl>
           <ButtonLink href="/owner/program" variant="secondary" size="sm" className="mt-auto">{canEditProgram ? tx('প্রোগ্রাম এডিট করুন', 'Edit program') : tx('প্রোগ্রাম দেখুন', 'View program')}</ButtonLink>
@@ -198,9 +198,9 @@ function Overview({ d, canEditProgram }: { d: DashboardDto; canEditProgram: bool
 
         <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-4">
           <Card className="flex flex-col gap-3.5">
-            <div><h2 className="text-lg font-bold">{tx('জনপ্রিয় Reward', 'Popular rewards')}</h2><p className="text-[13px] text-muted">{tx('গ্রাহকরা কোন ফ্রি আইটেম সবচেয়ে বেশি বেছে নেন', 'Which free items customers choose most')}</p></div>
+            <div><h2 className="text-lg font-bold">{tx('জনপ্রিয় রিওয়ার্ড', 'Popular rewards')}</h2><p className="text-[13px] text-muted">{tx('গ্রাহকরা কোন ফ্রি আইটেম সবচেয়ে বেশি বেছে নেন', 'Which free items customers choose most')}</p></div>
             {d.popularRewards.length === 0 ? (
-              <p className="text-sm text-muted">{tx('গত ৩০ দিনে কোনো Reward নেওয়া হয়নি।', 'No rewards were redeemed in the last 30 days.')}</p>
+              <p className="text-sm text-muted">{tx('গত ৩০ দিনে কোনো রিওয়ার্ড নেওয়া হয়নি।', 'No rewards were redeemed in the last 30 days.')}</p>
             ) : (
               d.popularRewards.map((r) => (
                 <div key={r.id} className="flex flex-col gap-1.5">

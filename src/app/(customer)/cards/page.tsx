@@ -3,8 +3,12 @@
 import Link from 'next/link';
 import { ChevronRight, Gift, Tag } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
+import { ActivityBadge } from '@/components/activity-badge';
 import { LoyaltyCard } from '@/components/loyalty-card';
+import { EmptyState } from '@/components/empty-state';
+import { ShowQrButton } from '@/components/qr-sheet';
 import { Card, CardTitle, IconChip } from '@/components/ui';
+import { PenguinLoader } from '@/components/penguin-loader';
 import { useHistory } from '@/lib/api/history';
 import { useProgram } from '@/lib/api/program';
 import { useI18n } from '@/lib/i18n';
@@ -31,16 +35,20 @@ export default function CardsPage() {
       <div className="flex flex-wrap items-stretch gap-[18px]">
         <div className="min-w-0 flex-[3_1_340px]">
           <LoyaltyCard shop={shop} collected={collected} fresh={fresh} memberName={me?.name ?? undefined} memberId={memberCode} qrValue={qr}>
-            <Link href="/cards/details" className="inline-flex min-h-11 items-center gap-1.5 rounded-full border-[1.5px] border-line2 bg-surface px-4 text-[15px] font-bold">
-              {tx('কার্ডের বিস্তারিত', 'Card details')}
-              <ChevronRight size={18} aria-hidden="true" />
-            </Link>
+            <div className="flex flex-col items-start gap-3">
+              {/* On a phone the QR opens full screen from here, so it is never below the fold at the counter. */}
+              <ShowQrButton className="md:hidden" />
+              <Link href="/cards/details" className="inline-flex min-h-11 items-center gap-1.5 rounded-full border-[1.5px] border-line2 bg-surface px-4 text-[15px] font-bold">
+                {tx('কার্ডের বিস্তারিত', 'Card details')}
+                <ChevronRight size={18} aria-hidden="true" />
+              </Link>
+            </div>
           </LoyaltyCard>
         </div>
-        <Card className="flex min-w-0 flex-[2_1_280px] flex-col items-center justify-center gap-3.5 rounded-hero text-center">
+        <Card className="hidden min-w-0 flex-[2_1_280px] flex-col items-center justify-center gap-3.5 rounded-hero text-center md:flex">
           <div>
-            <h2 className="text-lg font-bold">{tx('Stamp নিতে QR কোডটি দেখান', 'Show this QR to get a stamp')}</h2>
-            <p className="mt-1 text-sm text-muted">{tx('ক্যাশিয়ার স্ক্যান করলেই Stamp যোগ হবে', 'The cashier scans it and your stamp is added')}</p>
+            <h2 className="text-lg font-bold">{tx('স্ট্যাম্প নিতে QR কোডটি দেখান', 'Show this QR to get a stamp')}</h2>
+            <p className="mt-1 text-sm text-muted">{tx('ক্যাশিয়ার স্ক্যান করলেই স্ট্যাম্প যোগ হবে', 'The cashier scans it and your stamp is added')}</p>
           </div>
           <div className="rounded-[20px] border-4 border-tangerine bg-white p-3">
             {qr ? (
@@ -60,7 +68,7 @@ export default function CardsPage() {
         <Link href="/rewards" className="flex items-center gap-3 rounded-[20px] border border-line bg-surface p-3.5 hover:bg-surface2">
           <IconChip color="#97C334" size={46}><Gift size={22} aria-hidden="true" /></IconChip>
           <span className="min-w-0 flex-1">
-            <span className="block text-[13px] text-muted">{tx('ব্যবহারের জন্য রেডি Reward', 'Rewards ready to use')}</span>
+            <span className="block text-[13px] text-muted">{tx('ব্যবহারের জন্য রেডি রিওয়ার্ড', 'Rewards ready to use')}</span>
             <span className="block font-display text-[26px] font-bold leading-tight">{n(readyVouchers.length)}</span>
             {readyVouchers.length > 0 && soonest <= 3 && (
               <span className="block text-[12.5px] font-bold text-danger">{tx(`একটি ${n(soonest)} দিনে শেষ হবে`, `One ends in ${soonest} day${soonest === 1 ? '' : 's'}`)}</span>
@@ -81,22 +89,21 @@ export default function CardsPage() {
       <Card>
         <CardTitle action={<Link href="/history" className="text-sm font-bold">{tx('সব দেখুন', 'See all')}</Link>}>{tx('সাম্প্রতিক', 'Recent activity')}</CardTitle>
         {loading ? (
-          <div role="status" aria-label={tx('লোড হচ্ছে', 'Loading')} className="flex flex-col gap-3 py-2">
-            {[0, 1, 2].map((i) => <div key={i} className="h-11 animate-pulse rounded-xl bg-surface2" />)}
-          </div>
+          <PenguinLoader className="py-3" />
         ) : recent.length === 0 ? (
-          <p className="py-2 text-sm text-muted">{tx('এখনো কিছু নেই। প্রথম Stamp নিতে যেকোনো আউটলেটে QR দেখান।', 'Nothing yet. Show your QR at any ChaJoy outlet to get your first stamp.')}</p>
+          <EmptyState plain size={72}>{tx('এখনো কিছু নেই। প্রথম স্ট্যাম্প নিতে যেকোনো আউটলেটে QR দেখান।', 'Nothing yet. Show your QR at any ChaJoy outlet to get your first stamp.')}</EmptyState>
         ) : (
           <ul>
             {recent.map((h, i) => {
-              const chip = h.type === 'stamp' ? '#F5D900' : h.type === 'reward' ? '#FF8A9A' : '#8FE3D8';
+              const chip = h.type === 'stamp' ? '#F5D900' : h.type === 'reward' ? '#FF8A9A' : '#C5E47D';
               return (
                 <li key={i} className="flex items-center gap-3 py-2">
                   <IconChip color={chip}>{h.type === 'stamp' ? ((h.count ?? 1) < 0 ? '−' : '+') : h.type === 'reward' ? '★' : '✓'}</IconChip>
                   <span className="min-w-0 flex-1">
                     <span className="block text-[15px] font-semibold">{l(h.detail)}</span>
-                    <span className="block text-[13px] text-muted">{l(h.group)}, {l(h.time)}</span>
+                    <span className="block text-[13px] text-muted">{l(h.time)}</span>
                   </span>
+                  <ActivityBadge item={h} />
                 </li>
               );
             })}

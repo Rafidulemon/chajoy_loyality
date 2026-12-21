@@ -4,6 +4,7 @@
  */
 import { z } from 'zod';
 import { normalizePhone } from '@/lib/domain/phone';
+import { isAllowedPushEndpoint } from '@/lib/domain/push';
 
 const phone = z
   .string()
@@ -32,6 +33,19 @@ const id = z.uuid();
 
 export const customerOtpRequest = z.object({ phone });
 export const customerOtpVerify = z.object({ challengeId: id, code, language: z.enum(['bn', 'en']).optional() });
+
+/**
+ * A browser's push subscription, as PushSubscription.toJSON() gives it. The address must be a real push service (see
+ * isAllowedPushEndpoint) because the server will send to it. The keys are the browser's public key (65 bytes) and auth secret (16 bytes).
+ */
+export const pushSubscribe = z.object({
+  endpoint: z.string().max(2048).refine(isAllowedPushEndpoint, 'That is not the address of a browser push service'),
+  keys: z.object({
+    p256dh: z.string().regex(/^[A-Za-z0-9_-]{87}$/, 'Not a valid public key'),
+    auth: z.string().regex(/^[A-Za-z0-9_-]{22}$/, 'Not a valid auth secret'),
+  }),
+});
+export const pushUnsubscribe = z.object({ endpoint: z.string().min(10).max(2048) });
 
 export const staffLogin = z.object({ phone, pin, branchId: id.optional() });
 export const staffOtpVerify = z.object({ challengeId: id, code, branchId: id.optional() });

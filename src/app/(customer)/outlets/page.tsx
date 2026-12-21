@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Clock, Copy, LocateFixed, MapPin, Navigation, Search } from 'lucide-react';
 import { Badge, Button, ButtonLink, Notice, PageTitle, inputClass } from '@/components/ui';
+import { EmptyState } from '@/components/empty-state';
+import { PenguinLoader } from '@/components/penguin-loader';
 import { useBranches } from '@/lib/api/branches';
 import type { Branch } from '@/lib/data';
 import { dhakaMinuteOfDay } from '@/lib/domain/time';
@@ -96,11 +98,9 @@ export default function OutletsPage() {
       {geo === 'unsupported' && <Notice tone="warn">{tx('এই ডিভাইসে অবস্থান পাওয়া যায়নি।', 'Location isn’t available on this device.')}</Notice>}
 
       {loading ? (
-        <div role="status" aria-label={tx('লোড হচ্ছে', 'Loading')} className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4">
-          {[0, 1, 2].map((i) => <div key={i} className="h-40 animate-pulse rounded-card bg-surface2" />)}
-        </div>
+        <PenguinLoader className="py-12" />
       ) : rows.length === 0 ? (
-        <p className="rounded-card border border-dashed border-line2 p-8 text-center text-muted">{tx('কোনো আউটলেট পাওয়া যায়নি। অন্য নাম বা ঠিকানা দিয়ে খুঁজুন।', 'No outlets match that. Try another name or address.')}</p>
+        <EmptyState>{tx('কোনো আউটলেট পাওয়া যায়নি। অন্য নাম বা ঠিকানা দিয়ে খুঁজুন।', 'No outlets match that. Try another name or address.')}</EmptyState>
       ) : (
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4">
           {rows.map(({ b, km }) => (
@@ -116,15 +116,15 @@ export default function OutletsPage() {
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {isOpen(b.id) === null ? (
-                    <Badge tone="info"><Clock size={13} className="mr-1" aria-hidden="true" />{n(hour(hours[b.id].open))} – {n(hour(hours[b.id].close))}</Badge>
+                    <Badge tone="brand"><Clock size={13} className="mr-1" aria-hidden="true" />{n(hour(hours[b.id].open))} – {n(hour(hours[b.id].close))}</Badge>
                   ) : isOpen(b.id) ? (
-                    <Badge tone="ok"><span aria-hidden="true" className="mr-1.5 size-2 rounded-full bg-aqua" />{tx(`এখন খোলা · ${n(hour(hours[b.id].close))} পর্যন্ত`, `Open now · until ${hour(hours[b.id].close)}`)}</Badge>
+                    <Badge tone="brand"><span aria-hidden="true" className="mr-1.5 size-2 rounded-full bg-brand-dark" />{tx(`এখন খোলা · ${n(hour(hours[b.id].close))} পর্যন্ত`, `Open now · until ${hour(hours[b.id].close)}`)}</Badge>
                   ) : (
                     <Badge tone="danger">{tx(`বন্ধ · ${n(hour(hours[b.id].open))}-এ খুলবে`, `Closed · opens ${hour(hours[b.id].open)}`)}</Badge>
                   )}
                 </div>
                 <div className="mt-auto flex flex-wrap gap-2 pt-1">
-                  <ButtonLink href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`ChaJoy ${b.name.en}, ${b.address.en}, Dhaka`)}`} target="_blank" rel="noreferrer" size="sm">
+                  <ButtonLink href={`https://www.google.com/maps/dir/?api=1&destination=${b.lat},${b.lng}`} target="_blank" rel="noreferrer" size="sm">
                     <Navigation size={17} aria-hidden="true" />
                     {tx('দিকনির্দেশ', 'Directions')}
                   </ButtonLink>

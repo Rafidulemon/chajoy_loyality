@@ -3,19 +3,21 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Bell, CreditCard, Gift, MapPin, Tag, User } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { BrandLogo } from './brand';
+import { PenguinLoader } from './penguin-loader';
 import { OfferBar } from './offer-bar';
 import { Toggles } from './toggles';
 import { WalletEvents } from './wallet-events';
 import { useNotifications } from '@/lib/api/notifications';
 import { useI18n } from '@/lib/i18n';
+import { dropForeignSubscription } from '@/lib/push';
 import { useWallet } from '@/lib/wallet';
 import { cn } from '@/lib/cn';
 
 const NAV = [
   { href: '/cards', bn: 'কার্ড', en: 'Card', Icon: CreditCard },
-  { href: '/rewards', bn: 'Reward', en: 'Rewards', Icon: Gift },
+  { href: '/rewards', bn: 'রিওয়ার্ড', en: 'Rewards', Icon: Gift },
   { href: '/offers', bn: 'অফার', en: 'Offers', Icon: Tag },
   { href: '/outlets', bn: 'আউটলেট', en: 'Outlets', Icon: MapPin },
   { href: '/profile', bn: 'প্রোফাইল', en: 'Profile', Icon: User },
@@ -24,8 +26,12 @@ const NAV = [
 export function CustomerShell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const { tx, n } = useI18n();
-  const { ready, readyVouchers, unclaimed } = useWallet();
+  const { ready, me, readyVouchers, unclaimed } = useWallet();
   const { unread } = useNotifications();
+  // A phone shared between people: notifications someone else turned on for this browser must not show this person's stamps.
+  useEffect(() => {
+    if (me?.id) void dropForeignSubscription(me.id).catch(() => undefined);
+  }, [me?.id]);
   // Kept here, not in the bar, so hiding it survives visiting the Offers page where the bar is not shown.
   const [barHidden, setBarHidden] = useState(false);
   const isActive = (href: string) => path === href || path.startsWith(href + '/');
@@ -54,7 +60,10 @@ export function CustomerShell({ children }: { children: ReactNode }) {
             })}
           </nav>
           <div className="flex items-center gap-2">
-            <Toggles />
+            {/* Language and theme are set once, so on a phone they live in Profile and the header keeps room for the logo. */}
+            <div className="hidden md:flex">
+              <Toggles />
+            </div>
             <Link href="/notifications" aria-label={tx('নোটিফিকেশন', 'Notifications')} className="relative flex size-11 items-center justify-center rounded-full border border-line bg-surface hover:bg-surface2">
               <Bell size={20} aria-hidden="true" />
               {unread > 0 && <span aria-label={tx(`${n(unread)}টি নতুন`, `${unread} new`)} className="absolute right-2.5 top-2.5 size-2.5 rounded-full border-2 border-surface bg-rose" />}
@@ -70,11 +79,7 @@ export function CustomerShell({ children }: { children: ReactNode }) {
           children
         ) : (
           // Wait for the wallet so no screen ever shows an empty card, "0 rewards" or "voucher not found" for a moment.
-          <div role="status" aria-label={tx('লোড হচ্ছে', 'Loading')} className="flex flex-col gap-4">
-            <div className="h-9 w-48 animate-pulse rounded-xl bg-surface2" />
-            <div className="h-[212px] animate-pulse rounded-[26px] bg-surface2" />
-            <div className="h-24 animate-pulse rounded-card bg-surface2" />
-          </div>
+          <PenguinLoader size="lg" label={tx('আপনার কার্ড আনছি…', 'Getting your card…')} className="min-h-[55vh]" />
         )}
       </main>
 

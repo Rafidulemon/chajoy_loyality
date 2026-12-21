@@ -188,8 +188,8 @@ export default function StaffPage() {
   // What each role can do, as the server enforces it (src/lib/domain/permissions.ts).
   const roles = [
     { name: tx('মালিক', 'Owner'), can: tx('সবকিছু: লয়্যালটি প্রোগ্রাম, স্টাফ, আউটলেট, অফার, SMS, গ্রাহক ও এক্সপোর্ট', 'Everything: the loyalty program, staff, outlets, offers, SMS, customers and exports'), bg: 'var(--brand-soft)' },
-    { name: tx('ম্যানেজার', 'Manager'), can: tx('কাউন্টারের সব কাজ, সাথে গ্রাহক দেখা, Stamp ঠিক করা, অফার, SMS এবং নিজের আউটলেটের ড্যাশবোর্ড', 'Counter work, plus customers, stamp adjustments, offers, SMS and the dashboard for their own outlets'), bg: 'var(--aqua-soft)' },
-    { name: tx('ক্যাশিয়ার', 'Cashier'), can: tx('কাউন্টারের কাজ: QR স্ক্যান, Stamp ও Reward দেওয়া, নতুন গ্রাহক যোগ। দিনের সীমার বেশি দিতে ম্যানেজারের PIN লাগে', 'Counter work: scan QR codes, give stamps and rewards, add new customers. Going over the daily limit needs a manager’s PIN'), bg: 'var(--tangerine-soft)' },
+    { name: tx('ম্যানেজার', 'Manager'), can: tx('কাউন্টারের সব কাজ, সাথে গ্রাহক দেখা, স্ট্যাম্প ঠিক করা, অফার, SMS এবং নিজের আউটলেটের ড্যাশবোর্ড', 'Counter work, plus customers, stamp adjustments, offers, SMS and the dashboard for their own outlets'), bg: 'var(--aqua-soft)' },
+    { name: tx('ক্যাশিয়ার', 'Cashier'), can: tx('কাউন্টারের কাজ: QR স্ক্যান, স্ট্যাম্প ও রিওয়ার্ড দেওয়া, নতুন গ্রাহক যোগ। দিনের সীমার বেশি দিতে ম্যানেজারের PIN লাগে', 'Counter work: scan QR codes, give stamps and rewards, add new customers. Going over the daily limit needs a manager’s PIN'), bg: 'var(--tangerine-soft)' },
   ];
 
   const now = Date.now();
@@ -198,7 +198,7 @@ export default function StaffPage() {
     <>
       <OwnerHeader
         title={tx('স্টাফ', 'Staff')}
-        subtitle={tx('কে কোন আউটলেটে Stamp ও Reward দিতে পারবে', 'Who can give stamps and rewards, and where')}
+        subtitle={tx('কে কোন আউটলেটে স্ট্যাম্প ও রিওয়ার্ড দিতে পারবে', 'Who can give stamps and rewards, and where')}
         actions={isOwner ? <Button size="sm" onClick={() => { setAdding(true); setSecret(null); }}><Plus size={18} strokeWidth={2.4} aria-hidden="true" />{tx('স্টাফ যোগ করুন', 'Add staff')}</Button> : undefined}
       />
       {secret && <PinNotice secret={secret} onDone={() => setSecret(null)} />}
@@ -289,7 +289,7 @@ export default function StaffPage() {
               <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
                 <dt className="text-muted">{tx('মোবাইল', 'Mobile')}</dt><dd className="text-right font-semibold">{formatPhone(s.phone)}</dd>
                 <dt className="text-muted">{tx('আউটলেট', 'Outlet')}</dt><dd className="break-words text-right font-semibold">{s.branches.length ? s.branches.map((b) => l(b.name)).join(', ') : s.role === 'owner' ? tx('সব আউটলেট', 'All outlets') : '—'}</dd>
-                <dt className="text-muted">{tx('আজ দেওয়া Stamp', 'Stamps today')}</dt><dd className="text-right font-semibold">{s.stampsToday === null ? '—' : n(s.stampsToday)}</dd>
+                <dt className="text-muted">{tx('আজ দেওয়া স্ট্যাম্প', 'Stamps today')}</dt><dd className="text-right font-semibold">{s.stampsToday === null ? '—' : n(s.stampsToday)}</dd>
                 <dt className="text-muted">{tx('শেষ সক্রিয়', 'Last active')}</dt><dd className="text-right font-semibold">{l(lastActive(s.lastSeenAt, now))}</dd>
               </dl>
               {confirm?.id === s.id && (

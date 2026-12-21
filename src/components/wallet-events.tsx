@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Check, Gift } from 'lucide-react';
+import { BrandPenguin } from '@/components/brand';
 import { Button, ButtonLink } from '@/components/ui';
 import type { Voucher } from '@/lib/data';
 import { useI18n } from '@/lib/i18n';
@@ -70,17 +71,23 @@ function UnlockDialog({ voucher, onClose }: { voucher: Voucher; onClose: () => v
             />
           ))}
         </div>
-        <span className="relative mx-auto flex size-20 items-center justify-center rounded-full bg-[#F5D900] text-[#171717] shadow-[0_5px_0_rgba(0,0,0,0.18)] ring-8 ring-brand">
-          <Gift size={38} aria-hidden="true" />
+        {/* The penguin in its yellow sun and lime ring, like the ChaJoy badge, with the gift it just won. */}
+        <span className="relative mx-auto block size-28">
+          <span className="flex size-28 items-end justify-center overflow-hidden rounded-full bg-[#F5D900] shadow-[0_5px_0_rgba(0,0,0,0.18)] ring-8 ring-brand">
+            <BrandPenguin size={112} className="translate-y-3" />
+          </span>
+          <span className="absolute -right-2 -top-1 flex size-11 animate-pop-in items-center justify-center rounded-full bg-white text-[#171717] shadow-[0_3px_0_rgba(0,0,0,0.2)] ring-2 ring-[#F5D900]">
+            <Gift size={22} aria-hidden="true" />
+          </span>
         </span>
-        <h2 id="unlock-title" className="relative mt-5 font-display text-[28px] font-extrabold leading-tight">{tx('Reward আনলক হয়েছে!', 'Reward unlocked!')}</h2>
+        <h2 id="unlock-title" className="relative mt-5 font-display text-[28px] font-extrabold leading-tight">{tx('রিওয়ার্ড আনলক হয়েছে!', 'Reward unlocked!')}</h2>
         <p className="relative mt-2 text-lg font-bold">{l(voucher.title)}</p>
         <p className="relative mt-1 text-sm text-muted">
           {tx(`মেয়াদ ${voucher.expires.bn} পর্যন্ত · সব আউটলেটে চলবে`, `Valid until ${voucher.expires.en} · at every outlet`)}
         </p>
         <p className="relative mt-3 rounded-2xl bg-brand-soft px-3 py-2 text-sm font-semibold text-brand-ink">{tx('আপনার নতুন কার্ড শুরু হয়ে গেছে', 'Your new card has already started')}</p>
         <div className="relative mt-5 flex flex-col gap-2.5">
-          <ButtonLink href={`/rewards/${voucher.id}`} size="lg" onClick={onClose}>{tx('Reward দেখুন', 'View reward')}</ButtonLink>
+          <ButtonLink href={`/rewards/${voucher.id}`} size="lg" onClick={onClose}>{tx('রিওয়ার্ড দেখুন', 'View reward')}</ButtonLink>
           <Button variant="secondary" onClick={onClose}>{tx('পরে', 'Later')}</Button>
         </div>
       </div>
@@ -126,7 +133,7 @@ export function WalletEvents() {
           <div className="flex animate-pop-in items-center gap-3 rounded-full bg-[#171717] py-2 pl-2 pr-5 text-white shadow-[0_12px_24px_rgba(0,0,0,0.3)] ring-1 ring-white/20">
             <span className="flex size-9 items-center justify-center rounded-full bg-[#F5D900] text-[#171717]"><Check size={20} strokeWidth={3} aria-hidden="true" /></span>
             <span className="font-bold">
-              {tx(`+${n(toast.count)}টি Stamp!`, `+${toast.count} stamp${toast.count > 1 ? 's' : ''}!`)}
+              {tx(`+${n(toast.count)}টি স্ট্যাম্প!`, `+${toast.count} stamp${toast.count > 1 ? 's' : ''}!`)}
               <span className="font-medium opacity-80"> · {tx(`আর ${n(toast.left)}টি বাকি`, `${toast.left} to go`)}</span>
             </span>
           </div>

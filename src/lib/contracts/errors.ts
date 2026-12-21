@@ -45,6 +45,9 @@ export const ERROR_CODES = [
   'VERSION_CONFLICT',
   'SMS_BALANCE_LOW',
   'NO_RECIPIENTS',
+  // push notifications
+  'PUSH_NOT_CONFIGURED',
+  'PUSH_NO_DEVICE',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
-import { Gift, IceCreamCone, Nfc, RotateCw, Sparkles } from 'lucide-react';
+import { Gift, IceCreamCone, RotateCw, Sparkles } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import type { Shop } from '@/lib/data';
 import { useI18n } from '@/lib/i18n';
@@ -68,18 +68,19 @@ export function StampGrid({ shop, collected, total, fresh = 0 }: { shop: Shop; c
               <Gift size={22} strokeWidth={2.2} aria-hidden="true" />
             </span>
           );
+        // A stamp still to come: the cone it will become, ghosted, rather than a number.
         return (
           <span
             key={i}
             className={cn(
               base,
-              'text-[14px] font-bold',
               shop.dark
-                ? 'bg-white/10 text-white/50 shadow-[inset_0_3px_5px_rgba(0,0,0,0.45),0_1px_0_rgba(255,255,255,0.12)]'
-                : 'bg-black/[0.12] text-black/45 shadow-[inset_0_3px_5px_rgba(0,0,0,0.28),0_1px_0_rgba(255,255,255,0.45)]',
+                ? 'bg-white/10 text-white/35 shadow-[inset_0_3px_5px_rgba(0,0,0,0.45),0_1px_0_rgba(255,255,255,0.12)]'
+                : 'bg-black/[0.12] text-black/30 shadow-[inset_0_3px_5px_rgba(0,0,0,0.28),0_1px_0_rgba(255,255,255,0.45)]',
             )}
           >
-            {n(i + 1)}
+            <IceCreamCone size={20} strokeWidth={2} aria-hidden="true" />
+            <span className="sr-only">{n(i + 1)}</span>
           </span>
         );
       })}
@@ -178,7 +179,6 @@ export function LoyaltyCard({
               <span className="block font-display text-[21px] font-extrabold">{l(shop.name)}</span>
               <span className="block truncate text-[10.5px] font-bold uppercase tracking-[0.16em] opacity-70">{l(shop.cardName)}</span>
             </span>
-            <Nfc size={20} className="opacity-60" aria-hidden="true" />
             <span className="whitespace-nowrap rounded-full px-2.5 py-0.5 text-[13px] font-extrabold" style={{ background: shop.stampBg, color: shop.stampFg }}>
               {n(Math.min(collected, total))}/{n(total)}
             </span>
@@ -191,12 +191,12 @@ export function LoyaltyCard({
           <span className="relative flex shrink-0 items-end justify-between gap-3">
             <span className="min-w-0">
               <span className="block truncate text-[10px] font-bold uppercase tracking-[0.14em] opacity-65">{memberName ?? tx('সদস্য', 'Member')}</span>
-              <span className="block font-mono text-[15px] font-bold tracking-[0.18em] [text-shadow:0_1px_0_rgba(255,255,255,0.45)]">{memberId ? memberId.replace('-', ' ') : '•••• ••••'}</span>
+              <span className="block font-display text-[17px] font-bold leading-tight tracking-[0.06em]">{memberId ?? '•••• ••••'}</span>
             </span>
             {ready ? (
               <span className="inline-flex shrink-0 animate-pulse items-center gap-1 rounded-full bg-[#F5D900] px-3 py-1 text-[13px] font-extrabold text-[#171717] shadow-[0_2px_0_rgba(0,0,0,0.25)]">
                 <Sparkles size={14} aria-hidden="true" />
-                {tx('Reward আনলক', 'Reward unlocked')}
+                {tx('রিওয়ার্ড আনলক', 'Reward unlocked')}
               </span>
             ) : (
               <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white/80 px-3 py-1 text-[13px] font-extrabold text-[#171717] backdrop-blur">
@@ -219,8 +219,8 @@ export function LoyaltyCard({
             </span>
             <span className="flex min-w-0 flex-1 flex-col gap-1.5">
               <span className="text-[15px] font-extrabold leading-snug">{tx('কাউন্টারে এই QR দেখান', 'Show this at the counter')}</span>
-              <span className="text-[12px] font-medium leading-snug opacity-80">{tx(`${n(total)}টি Stamp = ${shop.reward.bn}`, `${total} stamps = ${shop.reward.en}`)}</span>
-              <span className="mt-0.5 rounded-lg bg-white/70 px-2 py-1 font-mono text-[13px] font-bold tracking-[0.16em]">{memberId ?? ''}</span>
+              <span className="text-[12px] font-medium leading-snug opacity-80">{tx(`${n(total)}টি স্ট্যাম্প = ${shop.reward.bn}`, `${total} stamps = ${shop.reward.en}`)}</span>
+              <span className="mt-0.5 self-start rounded-lg bg-white/70 px-2 py-1 font-display text-[14px] font-bold tracking-[0.06em]">{memberId ?? ''}</span>
             </span>
           </span>
           <span className="relative flex items-center justify-between gap-2 px-4 pb-3 text-[10.5px] font-bold uppercase tracking-[0.14em] opacity-70 sm:px-5">
@@ -231,7 +231,7 @@ export function LoyaltyCard({
       </button>
       {flippable && (
         <span className="sr-only" aria-live="polite">
-          {ready ? tx('Reward আনলক হয়েছে!', 'Reward unlocked!') : tx(`আর ${n(rem)}টি Stamp পেলেই ${reward}`, `${rem} more stamp${rem > 1 ? 's' : ''} for a ${reward}`)}
+          {ready ? tx('রিওয়ার্ড আনলক হয়েছে!', 'Reward unlocked!') : tx(`আর ${n(rem)}টি স্ট্যাম্প পেলেই ${reward}`, `${rem} more stamp${rem > 1 ? 's' : ''} for a ${reward}`)}
         </span>
       )}
     </div>
@@ -240,19 +240,14 @@ export function LoyaltyCard({
   return (
     <Tag aria-label={l(shop.name)} className="flex flex-col gap-3.5">
       {content}
-      <div className="mx-auto flex w-full max-w-[520px] flex-col gap-2">
-        <div role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={Math.min(collected, total)} aria-label={tx('কার্ডের অগ্রগতি', 'Card progress')} className="flex gap-1">
-          {Array.from({ length: total }, (_, i) => (
-            <span key={i} className={cn('h-2 flex-1 rounded-full', i < collected ? 'bg-brand-dark' : 'bg-line2')} />
-          ))}
-        </div>
+      {/* The stamps, the count and "to go" are on the card itself, so underneath it says only what the stamps are for. */}
+      <div className="mx-auto flex w-full max-w-[520px] flex-col gap-3">
         <p className="text-[17px] font-bold">
           {ready
-            ? tx('কার্ড সম্পূর্ণ! আপনার Reward এখন Reward ট্যাবে', 'Card complete! Your reward is now in Rewards')
-            : tx(`আর ${n(rem)}টি Stamp পেলেই ${reward}!`, `${rem} more stamp${rem > 1 ? 's' : ''} for a ${reward}!`)}
+            ? tx('কার্ড সম্পূর্ণ! আপনার রিওয়ার্ড এখন রিওয়ার্ড ট্যাবে', 'Card complete! Your reward is now in Rewards')
+            : tx(`আর ${n(rem)}টি স্ট্যাম্প পেলেই ${reward}!`, `${rem} more stamp${rem > 1 ? 's' : ''} for a ${reward}!`)}
         </p>
-        <p className="text-sm text-muted">{tx(`Reward: ${shop.reward.bn}`, `Reward: ${shop.reward.en}`)}</p>
-        {children && <div className="pt-1">{children}</div>}
+        {children}
       </div>
     </Tag>
   );

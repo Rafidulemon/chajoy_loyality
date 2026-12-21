@@ -1,8 +1,10 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
-import { Cake, Check, Clock, Gift, IceCreamCone, Lock, Sparkles, Zap, type LucideIcon } from 'lucide-react';
+import { Cake, Check, ChevronDown, Clock, Gift, IceCreamCone, Lock, Sparkles, Zap, type LucideIcon } from 'lucide-react';
+import { BrandPenguin } from '@/components/brand';
 import { Button, ButtonLink, PageTitle } from '@/components/ui';
+import { EmptyState } from '@/components/empty-state';
 import { errorText } from '@/lib/api/messages';
 import { isClaimable, type Offer, type OfferKind } from '@/lib/data';
 import { useI18n, type Text } from '@/lib/i18n';
@@ -55,13 +57,13 @@ function OfferCard({ offer }: { offer: Offer }) {
     if (!done)
       cta = (
         <Button onClick={() => void claim()} disabled={busy}>
-          {offer.kind === 'stamp' ? tx(`+${n(offer.bonusStamps ?? 1)}টি Stamp নিন`, `Claim +${offer.bonusStamps ?? 1} stamp`) : tx('অফারটি নিন', 'Claim offer')}
+          {offer.kind === 'stamp' ? tx(`+${n(offer.bonusStamps ?? 1)}টি স্ট্যাম্প নিন`, `Claim +${offer.bonusStamps ?? 1} stamp`) : tx('অফারটি নিন', 'Claim offer')}
         </Button>
       );
     else if (offer.kind === 'voucher')
-      cta = <ButtonLink href="/rewards" variant="secondary"><Check size={18} aria-hidden="true" />{tx('Reward-এ দেখুন', 'View in Rewards')}</ButtonLink>;
+      cta = <ButtonLink href="/rewards" variant="secondary"><Check size={18} aria-hidden="true" />{tx('রিওয়ার্ডে দেখুন', 'View in Rewards')}</ButtonLink>;
     else
-      cta = <ButtonLink href="/cards" variant="secondary"><Check size={18} aria-hidden="true" />{tx('Stamp যোগ হয়েছে · কার্ড দেখুন', 'Stamp added · View card')}</ButtonLink>;
+      cta = <ButtonLink href="/cards" variant="secondary"><Check size={18} aria-hidden="true" />{tx('স্ট্যাম্প যোগ হয়েছে · কার্ড দেখুন', 'Stamp added · View card')}</ButtonLink>;
   } else if (offer.kind === 'double') {
     cta = <p className={cn(note, 'bg-brand-soft text-brand-ink')}><Zap size={18} aria-hidden="true" />{tx('নিজে থেকেই প্রযোজ্য', 'Applies automatically')}</p>;
   } else {
@@ -73,8 +75,20 @@ function OfferCard({ offer }: { offer: Offer }) {
       <div className="relative flex h-[104px] items-end justify-between overflow-hidden px-4 pb-3" style={{ background: offer.bg, color: offer.fg }}>
         <span aria-hidden="true" className="absolute -right-6 -top-10 size-[120px] rounded-full bg-white/25" />
         <span aria-hidden="true" className="absolute -bottom-12 left-1/3 size-[90px] rounded-full bg-black/10" />
-        <span className="relative font-display text-[44px] font-extrabold leading-none">{l(offer.badge)}</span>
-        <Icon size={44} strokeWidth={1.8} className="relative opacity-80" aria-hidden="true" />
+        {offer.kind === 'birthday' ? (
+          // The penguin brings the cake: friendlier than a "BDAY" abbreviation.
+          <>
+            <BrandPenguin size={96} className="relative -mb-4" />
+            <span className="relative flex size-14 items-center justify-center rounded-2xl bg-white/85 text-[#171717] shadow-[0_3px_0_rgba(0,0,0,0.15)]">
+              <Cake size={30} strokeWidth={2} aria-hidden="true" />
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="relative font-display text-[44px] font-extrabold leading-none">{l(offer.badge)}</span>
+            <Icon size={44} strokeWidth={1.8} className="relative opacity-80" aria-hidden="true" />
+          </>
+        )}
       </div>
       <div className="flex flex-1 flex-col gap-2 p-4">
         <h2 className="font-display text-xl font-bold leading-tight">{l(offer.title)}</h2>
@@ -85,12 +99,17 @@ function OfferCard({ offer }: { offer: Offer }) {
             {tx(`${n(ends)} দিন বাকি`, `Ends in ${ends} day${ends === 1 ? '' : 's'}`)}
           </p>
         )}
-        <details className="text-sm text-muted">
-          <summary className="flex min-h-11 cursor-pointer select-none items-center font-bold text-ink">{tx('শর্তাবলী', 'Terms')}</summary>
-          <ul className="list-disc space-y-1 pb-2 pl-5">
-            {offer.terms.map((t) => <li key={t.en}>{l(t)}</li>)}
-          </ul>
-        </details>
+        {offer.terms.length > 0 && (
+          <details className="group text-sm text-muted">
+            <summary className="flex min-h-11 cursor-pointer select-none list-none items-center gap-1 font-bold text-ink [&::-webkit-details-marker]:hidden">
+              {tx('শর্তাবলী', 'Terms')}
+              <ChevronDown size={18} className="transition-transform group-open:rotate-180" aria-hidden="true" />
+            </summary>
+            <ul className="list-disc space-y-1 pb-2 pl-5">
+              {offer.terms.map((t) => <li key={t.en}>{l(t)}</li>)}
+            </ul>
+          </details>
+        )}
         <div className="mt-auto pt-1">{cta}</div>
         {problem && <p role="alert" className="text-[13px] font-semibold text-danger">{l(problem)}</p>}
       </div>
@@ -124,6 +143,7 @@ export default function OffersPage() {
       <Group id="running" title={tx('চলছে এখন', 'Running now')} items={offers.filter((o) => !isClaimable(o) && o.kind !== 'birthday')} />
       <Group id="coming" title={tx('আসছে', 'Coming up')} items={offers.filter((o) => o.kind === 'birthday')} />
       <Group id="claimed" title={tx('নেওয়া হয়েছে', 'Claimed')} items={offers.filter((o) => isClaimable(o) && claimed.includes(o.id))} />
+      {offers.length === 0 && <EmptyState>{tx('এই মুহূর্তে কোনো অফার নেই। নতুন অফার এলেই জানিয়ে দেব।', 'No offers right now. We’ll let you know when a new treat is on.')}</EmptyState>}
     </>
   );
 }

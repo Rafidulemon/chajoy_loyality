@@ -12,7 +12,7 @@ type Pair = { bn?: string; en?: string } | null | undefined;
 const pair = (v: unknown): Pair => (v && typeof v === 'object' ? (v as Pair) : null);
 
 /** A notification as the screen draws it. The text is built here from the kind and details, so it follows the language setting. */
-export type NotificationView = { id: string; color: string; mark: string; title: Text; body: Text; time: Text; unread: boolean };
+export type NotificationView = { id: string; color: string; mark: string; title: Text; body: Text; time: Text; unread: boolean; /** The voucher a reward notification is about. */ voucherId?: string };
 
 export function toNotification(n: NotificationDto, now = Date.now()): NotificationView {
   const at = Date.parse(n.createdAt);
@@ -22,21 +22,23 @@ export function toNotification(n: NotificationDto, now = Date.now()): Notificati
   const base = { id: n.id, time, unread: !n.read };
   switch (n.kind) {
     case 'welcome':
-      return { ...base, color: '#7FD8CE', mark: '↻', title: t('chaJoy loyality-তে স্বাগতম', 'Welcome to chaJoy loyality'), body: t('যেকোনো আউটলেটে QR দেখিয়ে Stamp জমানো শুরু করুন।', 'Show your QR at any ChaJoy branch to start collecting stamps.') };
+      return { ...base, color: '#C5E47D', mark: '↻', title: t('চা জয় লয়্যালটিতে স্বাগতম', 'Welcome to ChaJoy Loyalty'), body: t('যেকোনো আউটলেটে QR দেখিয়ে স্ট্যাম্প জমানো শুরু করুন।', 'Show your QR at any ChaJoy outlet to start collecting stamps.') };
     case 'reward-unlocked':
       return {
         ...base,
-        color: '#F5D900',
+        // Pink star, the same mark rewards have in the history.
+        color: '#FF8A9A',
         mark: '★',
-        title: t(`Reward আনলক: ${title?.bn ?? ''}`, `Reward unlocked: ${title?.en ?? ''}`),
+        voucherId: typeof n.params.voucherId === 'string' ? n.params.voucherId : undefined,
+        title: t(`রিওয়ার্ড আনলক: ${title?.bn ?? ''}`, `Reward unlocked: ${title?.en ?? ''}`),
         body: t('যেকোনো আউটলেটে ভাউচার দেখিয়ে নিন।', 'Show the voucher at any ChaJoy outlet to get it.'),
       };
     case 'reward-redeemed':
       return {
         ...base,
-        color: '#8FE3D8',
+        color: '#C5E47D',
         mark: '✓',
-        title: t('Reward নেওয়া হয়েছে', 'Reward redeemed'),
+        title: t('রিওয়ার্ড নেওয়া হয়েছে', 'Reward redeemed'),
         body: t(`${item?.bn ?? title?.bn ?? 'Reward'} নিয়েছেন। মজা করে খান!`, `You got ${item?.en ?? title?.en ?? 'your reward'}. Enjoy!`),
       };
     case 'offer-claimed':

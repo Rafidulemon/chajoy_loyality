@@ -21,7 +21,7 @@ export default function RewardDetailPage() {
   const back = (
     <Link href="/rewards" className="inline-flex min-h-10 items-center gap-1.5 self-start text-[15px] font-bold">
       <ArrowLeft size={18} aria-hidden="true" />
-      {tx('Reward-এ ফিরুন', 'Back to rewards')}
+      {tx('রিওয়ার্ডে ফিরুন', 'Back to rewards')}
     </Link>
   );
 
@@ -32,8 +32,8 @@ export default function RewardDetailPage() {
         {back}
         <Card className="flex flex-col items-center gap-3 py-10 text-center">
           <h1 className="font-display text-2xl font-bold">{tx('ভাউচারটি পাওয়া যায়নি', 'Voucher not found')}</h1>
-          <p className="max-w-sm text-muted">{tx('এটি হয়তো আর নেই। আপনার সব Reward এক জায়গায় দেখুন।', 'It may no longer be available. See all your rewards in one place.')}</p>
-          <ButtonLink href="/rewards">{tx('সব Reward', 'All rewards')}</ButtonLink>
+          <p className="max-w-sm text-muted">{tx('এটি হয়তো আর নেই। আপনার সব রিওয়ার্ড এক জায়গায় দেখুন।', 'It may no longer be available. See all your rewards in one place.')}</p>
+          <ButtonLink href="/rewards">{tx('সব রিওয়ার্ড', 'All rewards')}</ButtonLink>
         </Card>
       </>
     );
@@ -73,7 +73,7 @@ export default function RewardDetailPage() {
         >
           <span aria-hidden="true" className="absolute -right-10 -top-12 size-[150px] rounded-full bg-[#F5D900]" />
           <div className="relative">
-            <p className="text-[11px] font-bold uppercase tracking-[0.18em] opacity-70">{tx('Reward ভাউচার', 'Reward voucher')}</p>
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] opacity-70">{tx('রিওয়ার্ড ভাউচার', 'Reward voucher')}</p>
             <h1 className="mt-1 font-display text-[clamp(26px,4vw,34px)] font-extrabold leading-tight">{l(v.title)}</h1>
             <p className="mt-1 text-[15px] font-medium opacity-80">{l(v.source)}</p>
           </div>
@@ -115,7 +115,7 @@ export default function RewardDetailPage() {
           <Card>
             <CardTitle>{tx('ব্যবহারের নিয়ম', 'How to use it')}</CardTitle>
             <ol className="flex flex-col gap-2.5">
-              {[tx('যেকোনো আউটলেটে যান', 'Visit any ChaJoy outlet'), tx('ক্যাশিয়ারকে এই QR কোড দেখান', 'Show this QR code to the cashier'), tx('ক্যাশিয়ার স্ক্যান করলেই আপনার Reward পাবেন', 'They scan it and you get your reward')].map((step, i) => (
+              {[tx('যেকোনো আউটলেটে যান', 'Visit any ChaJoy outlet'), tx('ক্যাশিয়ারকে এই QR কোড দেখান', 'Show this QR code to the cashier'), tx('ক্যাশিয়ার স্ক্যান করলেই আপনার রিওয়ার্ড পাবেন', 'They scan it and you get your reward')].map((step, i) => (
                 <li key={i} className="flex items-start gap-3">
                   <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-brand text-sm font-extrabold text-brand-on">{i + 1}</span>
                   <span className="pt-0.5">{step}</span>

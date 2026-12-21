@@ -18,7 +18,8 @@
     "db:seed": "prisma db seed",
     "db:verify": "tsx --conditions react-server scripts/verify-ledger.ts",
     "db:create-owner": "tsx --conditions react-server scripts/create-owner.ts",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "push:keys": "node scripts/push-keys.cjs"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",
@@ -32,6 +33,7 @@
     "react-dom": "19.2.9",
     "server-only": "0.0.1",
     "swr": "2.5.1",
+    "web-push": "3.6.7",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -39,6 +41,7 @@
     "@types/pg": "8.23.1",
     "@types/react": "19.0.7",
     "@types/react-dom": "19.0.3",
+    "@types/web-push": "3.6.4",
     "autoprefixer": "10.4.20",
     "dotenv": "18.0.10",
     "postcss": "8.5.1",

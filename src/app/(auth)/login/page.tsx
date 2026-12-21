@@ -1,38 +1,48 @@
 'use client';
 
-import { Suspense, useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
+import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, IceCreamCone } from 'lucide-react';
+import { BrandPenguin } from '@/components/brand';
 import { Button, Field, Notice } from '@/components/ui';
 import { api } from '@/lib/api/client';
 import { errorText, retryAfter } from '@/lib/api/messages';
+import { externalLinks } from '@/lib/links';
 import { safeNext, useSession } from '@/lib/api/session';
 import { normalizePhone } from '@/lib/domain/phone';
 import { useI18n, type Text } from '@/lib/i18n';
 import { cn } from '@/lib/cn';
 
+/** The ChaJoy penguin in its yellow sun, next to a stamp card filling up: the brand and the promise in one picture. */
 function HeroArt() {
   return (
-    <div aria-hidden="true" className="relative min-h-[230px] flex-1 basis-[320px] overflow-hidden rounded-hero bg-[#97C334]">
-      <span className="absolute -bottom-10 -left-8 size-40 rounded-full bg-sky" />
-      <span className="absolute -right-5 -top-8 size-[120px] rounded-full bg-tangerine" />
-      <MiniCard className="left-[10%] top-[18%] w-[58%] -rotate-[8deg] bg-rose" ink="#171717" filled={3} />
-      <MiniCard className="bottom-[14%] right-[8%] w-[52%] rotate-[7deg] bg-aqua" ink="#08261E" filled={2} />
+    <div aria-hidden="true" className="relative min-h-[200px] flex-1 basis-[320px] overflow-hidden rounded-hero bg-[#97C334] md:min-h-[340px]">
+      <span className="absolute -bottom-[30%] -left-[6%] aspect-square h-[105%] rounded-full bg-[#F5D900]" />
+      <span className="absolute -right-6 -top-8 size-[110px] rounded-full bg-white/25" />
+      <BrandPenguin priority size={300} className="absolute bottom-[-4%] left-[6%] h-[96%] w-auto" />
+      <MiniCard className="right-[6%] top-[16%] w-[48%] rotate-[7deg]" />
     </div>
   );
 }
-function MiniCard({ className, ink, filled }: { className: string; ink: string; filled: number }) {
+function MiniCard({ className }: { className: string }) {
   return (
-    <div className={cn('absolute flex max-w-[260px] aspect-[1.6] flex-col justify-between rounded-[20px] p-3.5 shadow-[0_12px_28px_rgba(11,26,31,0.3)]', className)}>
-      <span className="h-2.5 w-[46%] rounded-full" style={{ background: ink }} />
+    <div className={cn('absolute flex max-w-[250px] aspect-[1.6] flex-col justify-between rounded-[18px] bg-white p-3 shadow-[0_12px_28px_rgba(23,23,23,0.28)]', className)}>
+      <span className="h-2 w-[46%] rounded-full bg-[#171717]" />
       <div className="grid grid-cols-4 gap-1.5">
-        {[0, 1, 2, 3].map((i) => (
-          <span key={i} className="aspect-square rounded-full" style={i < filled ? { background: ink } : { border: `2px dashed ${ink}`, opacity: 0.5 }} />
+        {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
+          <span key={i} className={cn('flex aspect-square items-center justify-center rounded-full', i < 5 ? 'bg-[#171717] text-[#F5D900]' : 'border-2 border-dashed border-[#171717]/35')}>
+            {i < 5 && <IceCreamCone className="size-[55%]" strokeWidth={2.6} />}
+          </span>
         ))}
       </div>
     </div>
   );
+}
+
+/** A link to one of ChaJoy's pages once it is configured (lib/links.ts), plain words until then. */
+function LegalLink({ href, children }: { href: string | null; children: ReactNode }) {
+  if (!href) return <>{children}</>;
+  return <a href={href} target="_blank" rel="noreferrer" className="font-semibold text-ink underline underline-offset-2">{children}</a>;
 }
 
 type Challenge = { challengeId: string; resendAt: number; mode: 'sms' | 'fixed' };
@@ -96,9 +106,11 @@ function LoginForm() {
     if (digits.length > 1) {
       // A pasted or auto-filled code: spread it over the boxes.
       const next6 = digits.slice(0, 6).split('');
-      setOtp(Array.from({ length: 6 }, (_, k) => next6[k] ?? ''));
+      const filled = Array.from({ length: 6 }, (_, k) => next6[k] ?? '');
+      setOtp(filled);
       boxes.current[Math.min(next6.length, 5)]?.focus();
       setOtpError(null);
+      if (filled.every(Boolean)) void verify(filled);
       return;
     }
     const d = digits.slice(-1);
@@ -107,18 +119,20 @@ function LoginForm() {
     setOtp(copy);
     setOtpError(null);
     if (d && i < 5) boxes.current[i + 1]?.focus();
+    // The sixth digit sends the code: no extra tap on Verify.
+    if (d && copy.every(Boolean)) void verify(copy);
   };
 
-  const verify = async () => {
-    if (!challenge) return;
-    if (otp.some((d) => !d)) {
+  const verify = async (code: string[] = otp) => {
+    if (!challenge || busy) return;
+    if (code.some((d) => !d)) {
       setOtpError({ bn: '৬ সংখ্যার কোডটি পুরো লিখুন', en: 'Enter all 6 digits of the code' });
       return;
     }
     setBusy(true);
     setOtpError(null);
     try {
-      const r = await api.post<{ isNew: boolean; profileComplete: boolean }>('/api/auth/otp/verify', { challengeId: challenge.challengeId, code: otp.join(''), language: document.documentElement.lang === 'bn' ? 'bn' : 'en' });
+      const r = await api.post<{ isNew: boolean; profileComplete: boolean }>('/api/auth/otp/verify', { challengeId: challenge.challengeId, code: code.join(''), language: document.documentElement.lang === 'bn' ? 'bn' : 'en' });
       router.push(r.profileComplete ? safeNext(next, '/cards') : '/setup');
     } catch (e) {
       setOtpError(errorText(e));
@@ -134,7 +148,7 @@ function LoginForm() {
           <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); void requestCode(); }}>
             <div>
               <h1 className="font-display text-[clamp(28px,4vw,40px)] font-bold leading-tight">{tx('আপনার চা জয় কার্ড, সবসময় সাথে', 'Your ChaJoy card, always with you')}</h1>
-              <p className="mt-2 text-base text-muted">{tx('কাগজের কার্ড হারানোর ঝামেলা নেই। Stamp জমান, Reward নিন।', 'No more lost paper cards. Collect stamps, get rewards.')}</p>
+              <p className="mt-2 text-base text-muted">{tx('কাগজের কার্ড হারানোর ঝামেলা নেই। স্ট্যাম্প জমান, রিওয়ার্ড নিন।', 'No more lost paper cards. Collect stamps, get rewards.')}</p>
             </div>
             <Field id="phone" label={tx('মোবাইল নম্বর', 'Mobile number')} hint={tx('এই নম্বরে একটি ৬ সংখ্যার OTP কোড পাঠানো হবে', 'We’ll send a 6-digit code to this number')} error={phoneError ? l(phoneError) : undefined}>
               <div className="flex h-14 overflow-hidden rounded-2xl border-[1.5px] border-line2 bg-surface focus-within:border-brand">
@@ -154,9 +168,9 @@ function LoginForm() {
             <Button type="submit" size="lg" disabled={busy}>{busy ? tx('পাঠানো হচ্ছে…', 'Sending…') : tx('OTP পাঠান', 'Send code')}</Button>
             <p className="text-center text-[13px] text-muted">
               {tx('চালিয়ে গেলে আপনি আমাদের ', 'By continuing you agree to our ')}
-              <Link href="#">{tx('শর্তাবলী', 'Terms')}</Link>
+              <LegalLink href={externalLinks.terms}>{tx('শর্তাবলী', 'Terms')}</LegalLink>
               {tx(' ও ', ' and ')}
-              <Link href="#">{tx('প্রাইভেসি পলিসি', 'Privacy policy')}</Link>
+              <LegalLink href={externalLinks.privacy}>{tx('প্রাইভেসি পলিসি', 'Privacy policy')}</LegalLink>
               {tx('-তে সম্মত হচ্ছেন', '.')}
             </p>
           </form>

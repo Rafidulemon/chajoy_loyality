@@ -124,7 +124,7 @@ function AdjustCard({ id, stamps, total }: { id: string; stamps: number; total: 
 
   return (
     <Card className="flex flex-col gap-3.5">
-      <div><h2 className="text-lg font-bold">{tx('Stamp ঠিক করুন', 'Adjust stamps')}</h2><p className="mt-1 text-[13px] text-muted">{tx('ভুল হলে হাতে যোগ বা বাদ দিন। কে কী বদলেছে, কারণসহ রেকর্ড থাকবে।', 'Fix mistakes by hand. Every change is logged with who made it and why.')}</p></div>
+      <div><h2 className="text-lg font-bold">{tx('স্ট্যাম্প ঠিক করুন', 'Adjust stamps')}</h2><p className="mt-1 text-[13px] text-muted">{tx('ভুল হলে হাতে যোগ বা বাদ দিন। কে কী বদলেছে, কারণসহ রেকর্ড থাকবে।', 'Fix mistakes by hand. Every change is logged with who made it and why.')}</p></div>
       <form onSubmit={(e) => { e.preventDefault(); void save(); }} className="flex flex-col gap-3.5">
         <Stepper
           label={tx('পরিবর্তন', 'Change')}
@@ -156,8 +156,8 @@ function AdjustCard({ id, stamps, total }: { id: string; stamps: number; total: 
         {saved && (
           <Notice>
             {saved.completed
-              ? tx('সেভ হয়েছে। কার্ড সম্পূর্ণ, গ্রাহক একটি Reward ভাউচার পেয়েছেন।', 'Saved. The card is complete and the customer got a reward voucher.')
-              : tx(`সেভ হয়েছে: ${saved.delta > 0 ? '+' : '−'}${n(Math.abs(saved.delta))} Stamp`, `Saved: ${saved.delta > 0 ? '+' : '−'}${Math.abs(saved.delta)} stamp${Math.abs(saved.delta) === 1 ? '' : 's'}`)}
+              ? tx('সেভ হয়েছে। কার্ড সম্পূর্ণ, গ্রাহক একটি রিওয়ার্ড ভাউচার পেয়েছেন।', 'Saved. The card is complete and the customer got a reward voucher.')
+              : tx(`সেভ হয়েছে: ${saved.delta > 0 ? '+' : '−'}${n(Math.abs(saved.delta))} স্ট্যাম্প`, `Saved: ${saved.delta > 0 ? '+' : '−'}${Math.abs(saved.delta)} stamp${Math.abs(saved.delta) === 1 ? '' : 's'}`)}
           </Notice>
         )}
       </form>
@@ -229,8 +229,8 @@ function Loaded({ data }: { data: AdminCustomerDto }) {
 
   const tiles = [
     { label: tx('মোট ভিজিট', 'Total visits'), value: n(stats.visits), bg: 'var(--brand-soft)' },
-    { label: tx('মোট Stamp', 'Total stamps'), value: n(stats.lifetimeStamps), bg: 'var(--tangerine-soft)' },
-    { label: tx('নেওয়া Reward', 'Rewards'), value: n(stats.rewardsEarned), bg: 'var(--rose-soft)' },
+    { label: tx('মোট স্ট্যাম্প', 'Total stamps'), value: n(stats.lifetimeStamps), bg: 'var(--tangerine-soft)' },
+    { label: tx('নেওয়া রিওয়ার্ড', 'Rewards'), value: n(stats.rewardsEarned), bg: 'var(--rose-soft)' },
     { label: tx('গড় বিরতি', 'Average gap'), value: gap === null ? '—' : tx(`${n(gap)} দিন`, `${n(gap)} ${gap === 1 ? 'day' : 'days'}`), bg: 'var(--aqua-soft)' },
   ];
 
@@ -250,12 +250,12 @@ function Loaded({ data }: { data: AdminCustomerDto }) {
               <dt className="text-muted">{tx('মোবাইল', 'Mobile')}</dt><dd className="break-words font-bold">{view.phone}</dd>
               <dt className="text-muted">{tx('সদস্য নম্বর', 'Member no.')}</dt><dd className="font-bold">{memberCode(row.memberNo)}</dd>
               <dt className="text-muted">{tx('জন্মদিন', 'Birthday')}</dt><dd className="font-bold">{profile.birthday ? l(birthdayText(profile.birthday)) : '—'}</dd>
-              <dt className="text-muted">{tx('প্রিয় Reward', 'Favourite reward')}</dt><dd className="font-bold">{stats.favouriteReward ? l(stats.favouriteReward) : '—'}</dd>
+              <dt className="text-muted">{tx('প্রিয় রিওয়ার্ড', 'Favourite reward')}</dt><dd className="font-bold">{stats.favouriteReward ? l(stats.favouriteReward) : '—'}</dd>
               <dt className="text-muted">{tx('অফার SMS', 'Offer SMS')}</dt><dd className="font-bold">{profile.smsConsent ? tx('সম্মতি দিয়েছেন', 'Agreed') : tx('সম্মতি দেননি', 'Not agreed')}</dd>
             </dl>
             <div className="flex basis-full flex-wrap gap-1.5">
               <Badge tone="ok">{stats.visits < 10 ? tx('নতুন', 'New') : tx('নিয়মিত', 'Regular')}</Badge>
-              {row.hasReadyVoucher && <Badge tone="warn">{tx('Reward রেডি', 'Reward ready')}</Badge>}
+              {row.hasReadyVoucher && <Badge tone="warn">{tx('রিওয়ার্ড রেডি', 'Reward ready')}</Badge>}
               {row.status === 'inactive' && <Badge tone="danger">{tx('৩০ দিনে আসেননি', 'Not seen in 30 days')}</Badge>}
             </div>
           </Card>

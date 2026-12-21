@@ -1,6 +1,9 @@
 import 'server-only';
 import { z } from 'zod';
 
+/** An optional setting: a line like `NAME=` in a .env file means "not set". */
+const unsetIfEmpty = <T extends z.ZodType>(schema: T) => z.preprocess((v) => (v === '' ? undefined : v), schema.optional());
+
 /**
  * Environment, checked once on first use (not at import, so `next build` works without secrets) and checked hard:
  * a misconfigured server refuses to start answering instead of running with unsafe settings.
@@ -25,9 +28,20 @@ const schema = z
     SMS_PROVIDER: z.enum(['console']).default('console'),
     /** Lets the scheduler (Vercel Cron) call /api/cron/*. Without it those routes are off. */
     CRON_SECRET: z.string().min(24, 'CRON_SECRET must be at least 24 characters').optional(),
+    /** Web push (notifications on customers' phones). All three or none: with none, the feature is switched off. */
+    VAPID_PUBLIC_KEY: unsetIfEmpty(z.string().regex(/^[A-Za-z0-9_-]{87}$/, 'VAPID_PUBLIC_KEY must be the 87-character key from `npm run push:keys`')),
+    VAPID_PRIVATE_KEY: unsetIfEmpty(z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'VAPID_PRIVATE_KEY must be the 43-character key from `npm run push:keys`')),
+    /** Who the push services can contact about this sender: `mailto:someone@yourdomain` or `https://yourdomain`. */
+    VAPID_SUBJECT: unsetIfEmpty(z.string().regex(/^(mailto:[^\s@]+@[^\s@]+|https:\/\/\S+)$/, 'VAPID_SUBJECT must be mailto:you@example.com or an https:// address')),
   })
   .superRefine((v, ctx) => {
     const production = v.NODE_ENV === 'production';
+    const vapid = [v.VAPID_PUBLIC_KEY, v.VAPID_PRIVATE_KEY, v.VAPID_SUBJECT];
+    if (vapid.some(Boolean) && !vapid.every(Boolean)) {
+      for (const [name, value] of [['VAPID_PUBLIC_KEY', v.VAPID_PUBLIC_KEY], ['VAPID_PRIVATE_KEY', v.VAPID_PRIVATE_KEY], ['VAPID_SUBJECT', v.VAPID_SUBJECT]] as const) {
+        if (!value) ctx.addIssue({ code: 'custom', path: [name], message: `${name} is required when any other VAPID setting is set (web push needs all three)` });
+      }
+    }
     if (v.OTP_MODE === 'fixed' && production) {
       ctx.addIssue({ code: 'custom', path: ['OTP_MODE'], message: 'OTP_MODE=fixed is for development only and is refused in production' });
     }

@@ -47,7 +47,7 @@ export function VoucherTicket({ voucher: v, href }: { voucher: Voucher; href?: s
     >
       <div className="relative flex min-w-0 flex-1 flex-col justify-between gap-2 p-4">
         <div>
-          <p className="text-[10.5px] font-bold uppercase tracking-[0.16em] opacity-70">{tx('Reward ভাউচার', 'Reward voucher')}</p>
+          <p className="text-[10.5px] font-bold uppercase tracking-[0.16em] opacity-70">{tx('রিওয়ার্ড ভাউচার', 'Reward voucher')}</p>
           <h3 className="mt-1 flex items-start gap-2 font-display text-[20px] font-extrabold leading-tight">
             <IceCreamCone size={20} className="mt-0.5 shrink-0" aria-hidden="true" />
             <span className="min-w-0">{l(v.title)}</span>

@@ -41,7 +41,7 @@ export async function previewProgramImpact(tx: Tx, total: number): Promise<Progr
  * - Raising it changes nobody (BR-13). Vouchers already issued keep their own title and items (BR-14).
  * - The new limits apply from the next transaction (BR-15), because stamping reads the program when it runs.
  */
-export async function saveProgram(input: { patch: ProgramSave; ctx: RequestContext; at?: Date }): Promise<ProgramSaveResultDto> {
+export async function saveProgram(input: { patch: ProgramSave; ctx: RequestContext; at?: Date }): Promise<ProgramSaveResultDto & { rewardCustomerIds: string[] }> {
   const { patch, ctx } = input;
   const at = input.at ?? new Date();
 
@@ -78,6 +78,8 @@ export async function saveProgram(input: { patch: ProgramSave; ctx: RequestConte
     // BR-13: a smaller card completes the cards that already hold enough stamps. Cards are locked in id order, which is also
     // the order any other bulk operation would take them, so two bulk operations cannot wait on each other.
     const completed: ProgramImpactDto = { cards: 0, vouchers: 0 };
+    /** The customers whose card this save filled, so the route can tell them (not part of the answer to the browser). */
+    const rewardCustomerIds: string[] = [];
     if (after.stampsRequired < before.stampsRequired) {
       const full = await tx.$queryRaw<{ id: string; customerId: string; stamps: number }[]>`
         SELECT c."id", c."customerId", c."stamps" FROM "Card" c
@@ -93,6 +95,7 @@ export async function saveProgram(input: { patch: ProgramSave; ctx: RequestConte
         });
         completed.cards += 1;
         completed.vouchers += vouchers.length;
+        rewardCustomerIds.push(card.customerId);
       }
     }
 
@@ -109,6 +112,6 @@ export async function saveProgram(input: { patch: ProgramSave; ctx: RequestConte
       at,
     });
 
-    return { program: toProgramDto(after), completed, ...(await switchedOffers(tx)) };
+    return { program: toProgramDto(after), completed, ...(await switchedOffers(tx)), rewardCustomerIds };
   }, TX_OPTIONS);
 }

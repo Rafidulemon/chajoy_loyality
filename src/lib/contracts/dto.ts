@@ -121,6 +121,15 @@ export type MeDto = {
   profileComplete: boolean;
 };
 
+/** Whether web push is switched on for the app, and how many of this customer's devices get notifications. */
+export type PushStatusDto = {
+  /** False when the server has no push keys: the app hides the switch. */
+  configured: boolean;
+  /** The public key a browser needs to subscribe. Not secret. */
+  publicKey: string | null;
+  devices: number;
+};
+
 /** Everything the customer app shows, in one response: the card, vouchers, live offers and the program. */
 export type WalletDto = {
   me: MeDto;

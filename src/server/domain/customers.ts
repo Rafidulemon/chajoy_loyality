@@ -153,6 +153,7 @@ export async function eraseCustomer(tx: Tx, customerId: string, ctx: RequestCont
     data: { deletedAt: at, name: null, phone: `deleted:${customerId}`, birthday: null, internalNote: null, smsConsent: false, profileCompletedAt: null },
   });
   await tx.notification.deleteMany({ where: { customerId } });
+  await tx.pushSubscription.deleteMany({ where: { customerId } });
   await tx.session.updateMany({ where: { customerId, revokedAt: null }, data: { revokedAt: at } });
   await writeAudit(tx, ctx, { action: 'customer.erase', entityType: 'Customer', entityId: customerId, at });
 }

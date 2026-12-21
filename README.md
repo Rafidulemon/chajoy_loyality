@@ -1,6 +1,6 @@
 # chaJoy loyality
 
-Digital loyalty stamp card for **ChaJoy Ice Cream and Tea** (Bangladesh). It is a single-vendor product: ChaJoy is the only brand, with ten outlets (branches). Three apps share one backend: a mobile-first **customer** app, a **cashier** app for the counter, and a **management** web dashboard.
+Digital loyalty stamp card for **ChaJoy Ice Cream and Tea** (Bangladesh). It is a single-vendor product: ChaJoy is the only brand, with 54 outlets (branches) in and around Dhaka and in Chattogram, Cumilla, Bogura and Cox's Bazar. Three apps share one backend: a mobile-first **customer** app, a **cashier** app for the counter, and a **management** web dashboard.
 
 Next.js 15 (App Router, React 19, TypeScript strict, Tailwind 3), with route handlers as the API and PostgreSQL (Neon) through Prisma 7.
 
@@ -34,8 +34,10 @@ Everything secret lives in `.env.local` (git-ignored). The server checks it on f
 | `SMS_PROVIDER` | `console` prints messages on the server instead of sending them. The only provider so far, and refused in production (see Before going live). |
 | `SEED_STAFF_PIN` | The 6-digit PIN the seed gives every demo staff account. |
 | `CRON_SECRET` | Lets the scheduler call `/api/cron/sms`. Without it that route is off. |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Web push (notifications on customers' phones). All three or none: make a pair with `npm run push:keys` and use a real contact for the subject (`mailto:` or `https://`). Without them the push switch is hidden. |
 | `DB_POOL_MAX` | Connections per server instance (default 5). |
 | `NEXT_PUBLIC_APP_NAME` | Shown in the page title. |
+| `NEXT_PUBLIC_HELP_URL`, `NEXT_PUBLIC_PRIVACY_URL`, `NEXT_PUBLIC_TERMS_URL` | ChaJoy's help, privacy and terms pages. Each one adds its link to Profile and sign-in; without them the app names the documents but links nowhere. |
 
 `.env.example` lists them with empty values. Generate secrets with `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`.
 
@@ -58,7 +60,7 @@ Customers sign in at `/login`, staff at `/staff/login`. The code and PIN are in 
 
 | App | Start at | Screens |
 |---|---|---|
-| Customer (mobile-first) | `/login` | Sign-in (phone and code) → Profile setup → My card with a rotating QR → Card details → Rewards (vouchers) → Offers → Outlets → History → Notifications → Profile |
+| Customer (mobile-first) | `/login` | Sign-in (phone and code) → Profile setup → My card with a rotating QR → Card details → Rewards (vouchers) → Offers → Outlets → History → Notifications → Profile (language, theme, offer SMS, push notifications) |
 | Cashier | `/cashier/scan` | Scan the member QR (camera, where the browser supports it) or search by number or name, add a new customer, redeem a voucher by code → Add stamps (with undo and the daily limit) or give a reward → Customers → Today |
 | Management (web) | `/owner` | Dashboard → Customers (groups, search, export CSV) → Customer detail (adjust stamps, notes) → Loyalty card setup → Offers → SMS campaigns → Staff → Settings (outlets and opening hours) |
 
@@ -107,13 +109,23 @@ Browser ──► src/app/api/**/route.ts ──► src/server/domain/*  ──�
 
 The customer's card refreshes within seconds of a stamp: the app asks `/api/me/version` (a tiny request, a few indexed queries) every two seconds while the screen is visible and reloads the wallet when it changes, then plays the stamp animation from the difference. This works on any host, including serverless, without keeping connections open. It is plenty for a pilot; with many thousands of phones open at once, replace it with a push channel (server-sent events or a managed realtime service) behind the same wallet loader.
 
+### Push notifications
+
+A customer can turn on notifications for a browser or phone on the Profile screen. They then get a notification when a stamp lands on their card, when a card fills ("Reward unlocked!"), and for a test they ask for. They follow the customer's language, and tapping one opens the card or the rewards.
+
+- **How it works.** The Profile switch asks the browser for permission, registers the service worker (`public/sw.js`, which only shows notifications and caches nothing), subscribes with the server's public VAPID key, and stores the subscription (`PushSubscription`). The server sends with the `web-push` library (`src/server/push.ts` behind a small `PushSender` interface) after the response to the cashier has gone out (`afterResponse`), never inside the transaction. Stamps at the counter and stamps added by hand send one; so does an owner's smaller-card change that fills customers' cards. Undoing or removing stamps sends nothing, and neither does a retried request. A message lives for an hour and a newer one of the same kind replaces it, so a phone that was off gets the latest, not a pile.
+- **Safe by design.** The address a browser registers is checked against the push services browsers use (Google, Mozilla, Apple, Windows), because the server will send to it. The address and keys are never returned by the API or logged. A customer has at most five devices. A subscription is cleared on sign-out, when a different customer opens the app on the same browser, when the push service says it is gone, after five failures in a row, and when the account is erased.
+- **iPhone.** Safari only allows push for an app added to the Home Screen; the app ships a manifest and icon for that, and Profile explains it where push is not available.
+- **Turning it on in development.** `.env.local` has a development key pair. Chrome-family browsers refuse push in incognito or guest windows, so use a normal profile. "Send a test" on Profile checks the whole chain. The database tests use a fake sender; real delivery was verified end to end with Edge and Windows' push service.
+- **Not included.** Campaign or offer pushes (offers use SMS), scheduled pushes, and pushes to people who have not signed in on that device.
+
 ### API overview
 
 | Area | Endpoints |
 |---|---|
 | Public | `GET /api/health`, `/api/program`, `/api/branches` |
 | Sign-in | `POST /api/auth/otp/request`, `/api/auth/otp/verify` (customers); `/api/auth/staff/login`, `/api/auth/staff/otp` (staff); `GET /api/auth/session`; `POST /api/auth/logout` |
-| Customer | `/api/me`, `/api/me/wallet`, `/api/me/version`, `/api/me/qr`, `/api/me/history`, `/api/me/notifications`, `/api/me/offers/[id]/claim`, `/api/me/delete` |
+| Customer | `/api/me`, `/api/me/wallet`, `/api/me/version`, `/api/me/qr`, `/api/me/history`, `/api/me/notifications`, `/api/me/offers/[id]/claim`, `/api/me/delete`; push: `/api/me/push` (GET status, PUT subscribe), `/api/me/push/unsubscribe`, `/api/me/push/test` |
 | Cashier | `/api/cashier/me`, `/scan`, `/customers` (search, add), `/customers/[id]`, `/stamps`, `/stamps/[id]/undo`, `/vouchers/lookup`, `/vouchers/[id]/redeem`, `/today`; `POST /api/staff/pin` (change own PIN) |
 | Management | `/api/admin/dashboard`, `/customers` (+ `[id]`, `activity`, `adjust`, `note`, `export`), `/program` (+ `impact`), `/offers` (+ `[id]`, `status`), `/staff` (+ `[id]`, `reset-pin`), `/sms` (+ `campaigns`, `send`), `/branches` (+ `[id]`) |
 | Scheduler | `GET/POST /api/cron/sms` (needs `CRON_SECRET`) |
@@ -144,7 +156,8 @@ src/
     i18n.tsx, theme.tsx, format.ts, hours.ts
   server/            env, db, http (route builders), auth/, crypto, sms, log, domain/
   middleware.ts      sends people with no session cookie to the right sign-in
-public/brand/        chaJoy logo (light and dark wordmark) and round icon
+public/brand/        chaJoy logo (light and dark wordmark), round icon and its small sizes
+public/sw.js         the push service worker (shows notifications, caches nothing)
 ```
 
 ## Commands
@@ -157,9 +170,11 @@ npm test                      # unit tests and database tests (see Tests)
 npm run db:deploy             # apply migrations (production and CI)
 npm run db:migrate            # create and apply a migration while developing the schema
 npm run db:seed               # outlets, default program, and in development the demo data
+SEED_OUTLETS=refresh npm run db:seed   # also update existing outlets' names, addresses and coordinates from src/lib/data.ts
 npm run db:verify             # check every card against the ledger and vouchers
 npm run db:create-owner -- --phone 01712345678 --name "Name"   # the first owner on a new database
 npm run db:studio             # browse the data
+npm run push:keys             # make a VAPID key pair for web push
 ```
 
 ### Tests
@@ -170,11 +185,11 @@ npm run db:studio             # browse the data
 
 1. **Connect an SMS gateway.** Sign-in codes and campaigns go through one interface (`SmsProvider` in `src/server/sms.ts`); write one adapter for the contracted gateway (Alpha SMS, SSL Wireless or BulkSMSBD). Until then production refuses `SMS_PROVIDER=console`, and `OTP_MODE=fixed` and `DEV_OTP_CODE` are refused in production on purpose.
 2. **Create the first owner:** `npm run db:create-owner -- --phone … --name …`. The demo seed makes no accounts in production. The PIN is printed once; the owner should change it.
-3. **Set the secrets** in the host's environment: `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `AUTH_SECRET`, `APP_ORIGIN` (the HTTPS origin; the production cookies are `Secure`), and `CRON_SECRET`.
+3. **Set the secrets** in the host's environment: `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `AUTH_SECRET`, `APP_ORIGIN` (the HTTPS origin; the production cookies are `Secure`), `CRON_SECRET`, and, for push notifications, a new `npm run push:keys` pair with a real `VAPID_SUBJECT` (not the development keys). Push needs HTTPS.
 4. **Schedule `/api/cron/sms`** every few minutes with `Authorization: Bearer <CRON_SECRET>`, from any scheduler (Vercel Cron on a plan that allows minute-level schedules, GitHub Actions, cron-job.org), so scheduled campaigns go out and half-sent ones finish.
 5. **Run `npm run db:deploy`** on the production database, and keep Neon's backups on.
 6. **Add edge rate limiting** (for example Vercel Firewall) on `/api/auth/*`. The app limits sign-in codes per number and per IP and locks a staff account after five wrong PINs, but a flood of requests is best stopped before it reaches the app.
-7. **Replace placeholder reference data** in Settings: outlet coordinates and opening hours start as placeholders.
+7. **Set the real opening hours** in Settings: every outlet starts at 11 am to 11 pm. Outlet names, addresses and coordinates come from Google Maps (December 2026) in `src/lib/data.ts`; check them with ChaJoy, and after changing that file run the seed with `SEED_OUTLETS=refresh`.
 
 Known limits:
 - Stamp expiry (BR-06) and the minimum purchase are shown but not enforced: the cashier decides that a purchase qualifies.

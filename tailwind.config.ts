@@ -69,6 +69,18 @@ const config: Config = {
           '0%': { transform: 'translateX(-160%) skewX(-20deg)' },
           '55%, 100%': { transform: 'translateX(460%) skewX(-20deg)' },
         },
+        // The loading penguin: a little hop from foot to foot.
+        waddle: {
+          '0%, 100%': { transform: 'translateY(0) rotate(-7deg)' },
+          '25%': { transform: 'translateY(-8%) rotate(0deg)' },
+          '50%': { transform: 'translateY(0) rotate(7deg)' },
+          '75%': { transform: 'translateY(-8%) rotate(0deg)' },
+        },
+        // Its shadow shrinks while it is in the air.
+        'waddle-shadow': {
+          '0%, 50%, 100%': { transform: 'scaleX(1)', opacity: '0.28' },
+          '25%, 75%': { transform: 'scaleX(0.72)', opacity: '0.16' },
+        },
       },
       animation: {
         'stamp-press': 'stamp-press 700ms cubic-bezier(0.2, 0.9, 0.25, 1.15) both',
@@ -78,6 +90,9 @@ const config: Config = {
         'bar-in-right': 'bar-in-right 450ms cubic-bezier(0.2, 0.8, 0.2, 1) both',
         'bar-in-left': 'bar-in-left 450ms cubic-bezier(0.2, 0.8, 0.2, 1) both',
         sheen: 'sheen 7s ease-in-out infinite',
+        waddle: 'waddle 1.1s ease-in-out infinite',
+        'waddle-shadow': 'waddle-shadow 1.1s ease-in-out infinite',
+        'spin-ring': 'spin 1.4s linear infinite',
       },
     },
   },

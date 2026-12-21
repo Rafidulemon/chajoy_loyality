@@ -1,10 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowLeft, ChevronRight, CupSoda, MapPin, QrCode } from 'lucide-react';
+import { ArrowLeft, ChevronRight, CupSoda, IceCreamCone, MapPin, Milk } from 'lucide-react';
 import { LoyaltyCard } from '@/components/loyalty-card';
 import { ActivityBadge } from '@/components/activity-badge';
-import { ButtonLink, Card, CardTitle } from '@/components/ui';
+import { ShowQrButton } from '@/components/qr-sheet';
+import { Card, CardTitle } from '@/components/ui';
+import { PenguinLoader } from '@/components/penguin-loader';
 import { useBranches } from '@/lib/api/branches';
 import { useHistory } from '@/lib/api/history';
 import { useProgram } from '@/lib/api/program';
@@ -12,10 +14,17 @@ import { useI18n } from '@/lib/i18n';
 import { useCardView, useMemberQr, useWallet } from '@/lib/wallet';
 
 const TILE = [
-  { bg: 'var(--sky-soft)', chip: '#7FCBFF' },
+  { bg: 'var(--brand-soft)', chip: '#97C334' },
   { bg: 'var(--tangerine-soft)', chip: '#F5D900' },
   { bg: 'var(--rose-soft)', chip: '#FF8A9A' },
 ];
+
+/** The closest picture for a reward item, from its English name: a cone, a shake or a cup. */
+function ItemIcon({ name }: { name: string }) {
+  const s = name.toLowerCase();
+  const Icon = /ice ?cream|scoop|cone|sundae/.test(s) ? IceCreamCone : /shake/.test(s) ? Milk : CupSoda;
+  return <Icon size={22} aria-hidden="true" />;
+}
 
 export default function CardDetailPage() {
   const { tx, l, n } = useI18n();
@@ -28,10 +37,10 @@ export default function CardDetailPage() {
   const { program } = shop;
 
   const rules = [
-    [tx('Reward-এর জন্য', 'Stamps for a reward'), tx(`${n(shop.total)}টি Stamp`, `${shop.total} stamps`)],
-    [tx('Stamp পাবেন', 'Earn a stamp'), tx(`প্রতি ৳${n(program.minPurchase)}+ কেনাকাটায়`, `Every ৳${program.minPurchase}+ purchase`)],
-    [tx('দিনে সর্বোচ্চ', 'Daily limit'), program.dailyLimit === 0 ? tx('সীমা নেই', 'No limit') : tx(`${n(program.dailyLimit)}টি Stamp`, `${program.dailyLimit} stamp${program.dailyLimit > 1 ? 's' : ''}`)],
-    [tx('Stamp-এর মেয়াদ', 'Stamps expire'), program.expiryDays === 0 ? tx('কখনো না', 'Never') : tx(`${n(program.expiryDays)} দিন`, `After ${program.expiryDays} days`)],
+    [tx('রিওয়ার্ডের জন্য', 'Stamps for a reward'), tx(`${n(shop.total)}টি স্ট্যাম্প`, `${shop.total} stamps`)],
+    [tx('স্ট্যাম্প পাবেন', 'Earn a stamp'), tx(`প্রতি ৳${n(program.minPurchase)}+ কেনাকাটায়`, `Every ৳${program.minPurchase}+ purchase`)],
+    [tx('দিনে সর্বোচ্চ', 'Daily limit'), program.dailyLimit === 0 ? tx('সীমা নেই', 'No limit') : tx(`${n(program.dailyLimit)}টি স্ট্যাম্প`, `${program.dailyLimit} stamp${program.dailyLimit > 1 ? 's' : ''}`)],
+    [tx('স্ট্যাম্পের মেয়াদ', 'Stamps expire'), program.expiryDays === 0 ? tx('কখনো না', 'Never') : tx(`${n(program.expiryDays)} দিন`, `After ${program.expiryDays} days`)],
     [tx('কোথায় চলবে', 'Valid at'), tx('সব আউটলেটে', 'All outlets')],
   ];
 
@@ -45,25 +54,22 @@ export default function CardDetailPage() {
         <div className="flex min-w-0 flex-[3_1_340px] flex-col gap-[18px]">
           <LoyaltyCard shop={shop} collected={collected} fresh={fresh} memberName={me?.name ?? undefined} memberId={memberCode} qrValue={qr} />
           <Card>
-            <CardTitle>{tx('Reward অপশন', 'Reward options')}</CardTitle>
+            <CardTitle>{tx('রিওয়ার্ড অপশন', 'Reward options')}</CardTitle>
             <div className="grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-2.5">
               {shop.rewardItems.map((item, i) => (
                 <div key={i} className="flex flex-col gap-2.5 rounded-[18px] p-4" style={{ background: TILE[i % 3].bg }}>
                   <span className="flex size-10 items-center justify-center rounded-[13px] text-navy" style={{ background: TILE[i % 3].chip }}>
-                    <CupSoda size={22} aria-hidden="true" />
+                    <ItemIcon name={item.en} />
                   </span>
                   <span className="font-bold">{l(item)}</span>
-                  <span className="text-[13px] text-muted">{tx(`${n(shop.total)}টি Stamp`, `${shop.total} stamps`)}</span>
+                  <span className="text-[13px] text-muted">{tx(`${n(shop.total)}টি স্ট্যাম্প`, `${shop.total} stamps`)}</span>
                 </div>
               ))}
             </div>
           </Card>
         </div>
         <div className="flex min-w-0 flex-[2_1_280px] flex-col gap-[18px]">
-          <ButtonLink href="/cards" size="lg">
-            <QrCode size={20} aria-hidden="true" />
-            {tx('Stamp নিতে QR দেখান', 'Show QR to get a stamp')}
-          </ButtonLink>
+          <ShowQrButton />
           <Card>
             <CardTitle>{tx('কার্ডের নিয়ম', 'Card rules')}</CardTitle>
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2.5 text-sm">
@@ -86,11 +92,9 @@ export default function CardDetailPage() {
           <Card>
             <CardTitle action={<Link href="/history" className="text-sm font-bold">{tx('সব দেখুন', 'See all')}</Link>}>{tx('এই কার্ডের ইতিহাস', 'This card’s history')}</CardTitle>
             {historyLoading ? (
-              <div role="status" aria-label={tx('লোড হচ্ছে', 'Loading')} className="flex flex-col gap-2 py-1">
-                {[0, 1, 2].map((i) => <div key={i} className="h-11 animate-pulse rounded-xl bg-surface2" />)}
-              </div>
+              <PenguinLoader className="py-3" />
             ) : cardHistory.length === 0 ? (
-              <p className="text-sm text-muted">{tx('প্রথম Stamp নিতে যেকোনো আউটলেটে QR দেখান।', 'Show your QR at any ChaJoy outlet to get your first stamp.')}</p>
+              <p className="text-sm text-muted">{tx('প্রথম স্ট্যাম্প নিতে যেকোনো আউটলেটে QR দেখান।', 'Show your QR at any ChaJoy outlet to get your first stamp.')}</p>
             ) : (
               <ul>
                 {cardHistory.map((h, i) => (

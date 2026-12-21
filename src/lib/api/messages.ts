@@ -21,11 +21,11 @@ const MESSAGES: Partial<Record<ErrorCode | 'NETWORK', Text>> = {
   OTP_INVALID: t('কোডটি ঠিক নয় বা মেয়াদ শেষ। নতুন কোড চান।', 'That code is not right or has expired. Ask for a new one.'),
   OTP_TOO_MANY_ATTEMPTS: t('অনেকবার ভুল কোড দেওয়া হয়েছে। নতুন কোড চান।', 'Too many wrong codes. Ask for a new one.'),
   OTP_RATE_LIMITED: t('একটু অপেক্ষা করে আবার কোড চান।', 'Wait a moment before asking for another code.'),
-  DAILY_LIMIT_REACHED: t('আজকের Stamp-এর সীমা শেষ।', 'The daily stamp limit is reached.'),
-  EXCEEDS_CARD: t('কার্ড পূর্ণ করতে এতগুলো Stamp লাগবে না।', 'The card does not need that many stamps.'),
+  DAILY_LIMIT_REACHED: t('আজকের স্ট্যাম্পের সীমা শেষ।', 'The daily stamp limit is reached.'),
+  EXCEEDS_CARD: t('কার্ড পূর্ণ করতে এতগুলো স্ট্যাম্প লাগবে না।', 'The card does not need that many stamps.'),
   OVERRIDE_NOT_APPROVED: t('এটি কোনো ম্যানেজারের PIN নয়।', 'That is not a manager PIN.'),
-  UNDO_NOT_ALLOWED: t('এই Stamp আর বাতিল করা যাবে না। ম্যানেজারকে দিয়ে ঠিক করান।', 'These stamps cannot be undone any more. Ask a manager to adjust them.'),
-  STAMPS_BELOW_ZERO: t('কার্ডে এর চেয়ে কম Stamp থাকতে পারে না।', 'A card cannot have fewer than 0 stamps.'),
+  UNDO_NOT_ALLOWED: t('এই স্ট্যাম্প আর বাতিল করা যাবে না। ম্যানেজারকে দিয়ে ঠিক করান।', 'These stamps cannot be undone any more. Ask a manager to adjust them.'),
+  STAMPS_BELOW_ZERO: t('কার্ডে এর চেয়ে কম স্ট্যাম্প থাকতে পারে না।', 'A card cannot have fewer than 0 stamps.'),
   IDEMPOTENCY_KEY_REUSED: t('অনুরোধটি আগেই ব্যবহার হয়েছে। আবার চেষ্টা করুন।', 'That request was already used. Please try again.'),
   QR_INVALID: t('এই QR কোডটি ঠিক নয় বা মেয়াদ শেষ। গ্রাহককে নতুন করে দেখাতে বলুন।', 'This QR code is not valid or has expired. Ask the customer to refresh it.'),
   VOUCHER_NOT_FOUND: t('এই কোডের কোনো ভাউচার নেই।', 'No voucher with that code.'),
@@ -42,6 +42,8 @@ const MESSAGES: Partial<Record<ErrorCode | 'NETWORK', Text>> = {
   VERSION_CONFLICT: t('অন্য কেউ এটি বদলে দিয়েছেন। পাতাটি রিফ্রেশ করে আবার চেষ্টা করুন।', 'Someone else changed this. Refresh the page and try again.'),
   SMS_BALANCE_LOW: t('SMS ব্যালেন্স যথেষ্ট নয়।', 'There is not enough SMS balance.'),
   NO_RECIPIENTS: t('এই গ্রুপে কেউ অফার SMS পেতে রাজি নেই।', 'Nobody in this group has agreed to receive offer SMS.'),
+  PUSH_NOT_CONFIGURED: t('এখনো পুশ নোটিফিকেশন চালু করা হয়নি।', 'Push notifications are not switched on for this app yet.'),
+  PUSH_NO_DEVICE: t('এই অ্যাকাউন্টে কোনো ডিভাইসে নোটিফিকেশন চালু নেই। আগে এই ডিভাইসে চালু করুন।', 'No device has notifications on for this account. Turn them on for this device first.'),
 };
 
 /** The message to show for an error, in both languages. Falls back to a general message for anything unexpected. */

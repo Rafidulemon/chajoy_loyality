@@ -240,7 +240,7 @@ export default function ScanPage() {
     try {
       const res = await api.post<RedeemResultDto>(`/api/cashier/vouchers/${found.voucher.id}/redeem`, hasChoices ? { itemId: picked } : {});
       const item = res.voucher.chosen;
-      setGiven(t(`Reward দেওয়া হয়েছে: ${res.voucher.title.bn}${item ? ` · ${item.bn}` : ''}।`, `Reward given: ${res.voucher.title.en.toLowerCase()}${item ? ` · ${item.en.toLowerCase()}` : ''}.`));
+      setGiven(t(`রিওয়ার্ড দেওয়া হয়েছে: ${res.voucher.title.bn}${item ? ` · ${item.bn}` : ''}।`, `Reward given: ${res.voucher.title.en.toLowerCase()}${item ? ` · ${item.en.toLowerCase()}` : ''}.`));
       setFound(null);
       setCode('');
       void mutate(cashierKeys.customer(found.customer.id));
@@ -264,8 +264,8 @@ export default function ScanPage() {
   };
 
   const stats = [
-    { label: tx('আজকের Stamp', 'Stamps today'), value: today.stats.stamps, bg: 'var(--tangerine-soft)', chip: '#F5D900', Icon: Check },
-    { label: tx('আজকের Reward', 'Rewards today'), value: today.stats.rewards, bg: 'var(--rose-soft)', chip: '#FF5D73', Icon: Gift },
+    { label: tx('আজকের স্ট্যাম্প', 'Stamps today'), value: today.stats.stamps, bg: 'var(--tangerine-soft)', chip: '#F5D900', Icon: Check },
+    { label: tx('আজকের রিওয়ার্ড', 'Rewards today'), value: today.stats.rewards, bg: 'var(--rose-soft)', chip: '#FF5D73', Icon: Gift },
     { label: tx('নতুন গ্রাহক', 'New customers'), value: today.stats.newCustomers, bg: 'var(--aqua-soft)', chip: '#2EC4B6', Icon: Plus },
   ];
 
@@ -342,7 +342,7 @@ export default function ScanPage() {
                 </Field>
                 {addError && <Notice tone="danger">{l(addError)}</Notice>}
                 <Button type="submit" disabled={adding}>
-                  {adding ? tx('যোগ হচ্ছে…', 'Adding…') : shop.program.welcome ? tx('গ্রাহক যোগ করুন · ১টি স্বাগতম Stamp', 'Add customer · 1 welcome stamp') : tx('গ্রাহক যোগ করুন', 'Add customer')}
+                  {adding ? tx('যোগ হচ্ছে…', 'Adding…') : shop.program.welcome ? tx('গ্রাহক যোগ করুন · ১টি স্বাগতম স্ট্যাম্প', 'Add customer · 1 welcome stamp') : tx('গ্রাহক যোগ করুন', 'Add customer')}
                 </Button>
               </form>
             )}
@@ -350,7 +350,7 @@ export default function ScanPage() {
         )}
 
         <form onSubmit={(e) => { e.preventDefault(); void checkCode(); }}>
-          <Field id="voucher-code" label={tx('Reward ভাউচার দিন', 'Redeem a reward voucher')} hint={tx('গ্রাহকের ভাউচারের QR-এর নিচের কোডটি লিখুন', 'Type the code under the customer’s voucher QR')} error={codeError ? l(codeError) : undefined}>
+          <Field id="voucher-code" label={tx('রিওয়ার্ড ভাউচার দিন', 'Redeem a reward voucher')} hint={tx('গ্রাহকের ভাউচারের QR-এর নিচের কোডটি লিখুন', 'Type the code under the customer’s voucher QR')} error={codeError ? l(codeError) : undefined}>
             <div className="flex gap-2.5">
               <input
                 id="voucher-code"
@@ -407,7 +407,7 @@ export default function ScanPage() {
                 {giveError && <Notice tone="danger">{l(giveError)}</Notice>}
                 <Button variant="rose" size="lg" disabled={giving || (hasChoices && !picked)} onClick={() => void give()}>
                   <Gift size={20} aria-hidden="true" />
-                  {giving ? tx('দেওয়া হচ্ছে…', 'Giving…') : tx('Reward দিন', 'Give reward')}
+                  {giving ? tx('দেওয়া হচ্ছে…', 'Giving…') : tx('রিওয়ার্ড দিন', 'Give reward')}
                 </Button>
               </>
             ) : (

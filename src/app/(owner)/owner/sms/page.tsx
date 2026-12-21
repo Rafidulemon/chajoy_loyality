@@ -19,7 +19,7 @@ const t = (bn: string, en: string): Text => ({ bn, en });
 const AUDIENCES: { id: SmsAudienceDto; label: Text }[] = [
   { id: 'all', label: t('সব গ্রাহক', 'All customers') },
   { id: 'lapsed', label: t('৩০ দিনে আসেননি', 'Not seen in 30 days') },
-  { id: 'reward-ready', label: t('Reward রেডি', 'Reward ready') },
+  { id: 'reward-ready', label: t('রিওয়ার্ড রেডি', 'Reward ready') },
   { id: 'birthday-week', label: t('এই সপ্তাহে জন্মদিন', 'Birthday this week') },
 ];
 
@@ -201,7 +201,7 @@ export default function SmsPage() {
                 rows={5}
                 maxLength={640}
                 value={text}
-                placeholder={tx('যেমন: চা জয়: এই শুক্রবার ডাবল Stamp! অ্যাপে দেখুন।', 'e.g. ChaJoy: Double stamps this Friday! See it in the app.')}
+                placeholder={tx('যেমন: চা জয়: এই শুক্রবার ডাবল স্ট্যাম্প! অ্যাপে দেখুন।', 'e.g. ChaJoy: Double stamps this Friday! See it in the app.')}
                 onChange={(e) => { setMessage(e.target.value); setOutcome(null); setProblem(null); }}
                 className={`${inputClass} h-auto resize-y py-3 leading-relaxed`}
               />

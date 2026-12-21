@@ -8,7 +8,7 @@ const baloo = Baloo_Da_2({ subsets: ['bengali', 'latin'], weight: ['600', '700',
 const hind = Hind_Siliguri({ subsets: ['bengali', 'latin'], weight: ['400', '500', '600', '700'], variable: '--font-hind', display: 'swap' });
 
 export const metadata: Metadata = {
-  title: { default: 'chaJoy loyality', template: '%s · chaJoy loyality' },
+  title: { default: 'ChaJoy Loyalty', template: '%s · ChaJoy Loyalty' },
   description: 'Digital loyalty stamp card for ChaJoy ice cream and tea.',
 };
 

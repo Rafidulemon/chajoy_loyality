@@ -17,7 +17,7 @@ import { useI18n, type Text } from '@/lib/i18n';
 
 const STATUS: Record<CustomerStatus, { bn: string; en: string; tone: Tone }> = {
   active: { bn: 'সক্রিয়', en: 'Active', tone: 'ok' },
-  ready: { bn: 'Reward রেডি', en: 'Reward ready', tone: 'warn' },
+  ready: { bn: 'রিওয়ার্ড রেডি', en: 'Reward ready', tone: 'warn' },
   inactive: { bn: 'অনিয়মিত', en: 'Inactive', tone: 'danger' },
 };
 const PAGE_SIZE = 25;
@@ -61,7 +61,7 @@ export default function CustomersPage() {
   const segments: { id: CustomerSegment; label: string }[] = [
     { id: 'all', label: tx('সব', 'All') },
     { id: 'active', label: tx('সক্রিয়', 'Active') },
-    { id: 'ready', label: tx('Reward রেডি', 'Reward ready') },
+    { id: 'ready', label: tx('রিওয়ার্ড রেডি', 'Reward ready') },
     { id: 'inactive', label: tx('৩০ দিনে আসেননি', 'Not seen in 30 days') },
   ];
 
@@ -127,7 +127,7 @@ export default function CustomersPage() {
       />
       {added && (
         <Notice>
-          {added.welcome ? tx(`${added.name} যোগ হয়েছেন। ১টি স্বাগতম Stamp দেওয়া হয়েছে।`, `${added.name} added with 1 welcome stamp.`) : tx(`${added.name} যোগ হয়েছেন।`, `${added.name} added.`)}{' '}
+          {added.welcome ? tx(`${added.name} যোগ হয়েছেন। ১টি স্বাগতম স্ট্যাম্প দেওয়া হয়েছে।`, `${added.name} added with 1 welcome stamp.`) : tx(`${added.name} যোগ হয়েছেন।`, `${added.name} added.`)}{' '}
           <Link href={`/owner/customers/${added.id}`} className="underline">{tx('দেখুন', 'View')}</Link>
         </Notice>
       )}
@@ -146,7 +146,7 @@ export default function CustomersPage() {
             {failure != null && <LoadError error={failure} />}
             <div className="flex flex-wrap gap-2.5">
               <Button type="submit" disabled={saving}>
-                {saving ? tx('যোগ হচ্ছে…', 'Adding…') : shop.program.welcome ? tx('যোগ করুন · ১টি স্বাগতম Stamp', 'Add · 1 welcome stamp') : tx('যোগ করুন', 'Add')}
+                {saving ? tx('যোগ হচ্ছে…', 'Adding…') : shop.program.welcome ? tx('যোগ করুন · ১টি স্বাগতম স্ট্যাম্প', 'Add · 1 welcome stamp') : tx('যোগ করুন', 'Add')}
               </Button>
               <Button type="button" variant="secondary" onClick={closeForm} disabled={saving}>{tx('বাতিল', 'Cancel')}</Button>
             </div>

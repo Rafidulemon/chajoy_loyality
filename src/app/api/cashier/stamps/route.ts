@@ -1,4 +1,6 @@
 import { approveOverride } from '@/server/auth/staff';
+import { afterResponse } from '@/server/background';
+import { notifyStamps } from '@/server/domain/push';
 import { addStampsAtCounter, type StaffActor } from '@/server/domain/stamps';
 import { toStampResultDto } from '@/server/domain/views';
 import { staffRoute } from '@/server/http';
@@ -14,5 +16,7 @@ export const POST = staffRoute({ permission: 'counter.work', body: addStampsRequ
   const actor: StaffActor = { id: staff.staff.id, role: staff.staff.role, branchId: staff.branchId };
   const approverId = body.overridePin ? (await approveOverride({ actor, pin: body.overridePin })).approverId : null;
   const outcome = await addStampsAtCounter({ customerId: body.customerId, count: body.count, idempotencyKey: body.idempotencyKey, actor, approverId });
+  // The customer's phone hears about it after the cashier has their answer, never before and never inside the transaction.
+  afterResponse('push.stamps', () => notifyStamps(outcome, 'counter'));
   return toStampResultDto(outcome, new Date());
 });

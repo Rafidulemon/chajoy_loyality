@@ -21,14 +21,14 @@ import { cn } from '@/lib/cn';
 const t = (bn: string, en: string): Text => ({ bn, en });
 const plural = (count: number, word: string) => (count === 1 ? word : `${word}s`);
 
-const COMPLETED = t('কার্ড সম্পূর্ণ! গ্রাহকের ফোনে Reward ভাউচার চলে গেছে।', 'Card complete! A reward voucher is now on the customer’s phone.');
-const OVERRIDDEN = t('ম্যানেজারের অনুমতিতে ১টি Stamp যোগ হয়েছে।', '1 stamp added with manager approval.');
+const COMPLETED = t('কার্ড সম্পূর্ণ! গ্রাহকের ফোনে রিওয়ার্ড ভাউচার চলে গেছে।', 'Card complete! A reward voucher is now on the customer’s phone.');
+const OVERRIDDEN = t('ম্যানেজারের অনুমতিতে ১টি স্ট্যাম্প যোগ হয়েছে।', '1 stamp added with manager approval.');
 const PIN_SIX = t('PIN হলো ৬টি সংখ্যা', 'The PIN is 6 digits');
-const added = (count: number) => t(`${bnDigits(String(count))}টি Stamp যোগ হয়েছে। গ্রাহকের কার্ডে একটু পরেই দেখা যাবে।`, `${count} ${plural(count, 'stamp')} added. It will show on the customer’s card in a moment.`);
-const cancelled = (count: number) => t(`${bnDigits(String(count))}টি Stamp বাতিল করা হয়েছে।`, `${count} ${plural(count, 'stamp')} cancelled.`);
-const onlyMore = (room: number) => t(`আজ আর মাত্র ${bnDigits(String(room))}টি Stamp দেওয়া যাবে।`, `Only ${room} more ${plural(room, 'stamp')} can be given today.`);
+const added = (count: number) => t(`${bnDigits(String(count))}টি স্ট্যাম্প যোগ হয়েছে। গ্রাহকের কার্ডে একটু পরেই দেখা যাবে।`, `${count} ${plural(count, 'stamp')} added. It will show on the customer’s card in a moment.`);
+const cancelled = (count: number) => t(`${bnDigits(String(count))}টি স্ট্যাম্প বাতিল করা হয়েছে।`, `${count} ${plural(count, 'stamp')} cancelled.`);
+const onlyMore = (room: number) => t(`আজ আর মাত্র ${bnDigits(String(room))}টি স্ট্যাম্প দেওয়া যাবে।`, `Only ${room} more ${plural(room, 'stamp')} can be given today.`);
 const rewardGiven = (title: Text, item: Text | null) =>
-  t(`Reward দেওয়া হয়েছে: ${title.bn}${item ? ` · ${item.bn}` : ''}।`, `Reward given: ${title.en.toLowerCase()}${item ? ` · ${item.en.toLowerCase()}` : ''}.`);
+  t(`রিওয়ার্ড দেওয়া হয়েছে: ${title.bn}${item ? ` · ${item.bn}` : ''}।`, `Reward given: ${title.en.toLowerCase()}${item ? ` · ${item.en.toLowerCase()}` : ''}.`);
 
 function PageHeader({ title }: { title: string }) {
   const { tx } = useI18n();
@@ -241,7 +241,7 @@ function CustomerView({ data }: { data: CashierCustomerDto }) {
     void addStamps({ count: 1, override: true, pin });
   };
 
-  const overrideLabel = tx('ম্যানেজার ওভাররাইড: ১টি Stamp', 'Manager override: add 1 stamp');
+  const overrideLabel = tx('ম্যানেজার ওভাররাইড: ১টি স্ট্যাম্প', 'Manager override: add 1 stamp');
 
   return (
     <>
@@ -260,7 +260,7 @@ function CustomerView({ data }: { data: CashierCustomerDto }) {
             <div className="grid grid-cols-3 gap-2 text-center">
               {[
                 [n(card.visits), tx('মোট ভিজিট', 'Total visits')],
-                [n(card.rewardsEarned), tx('নেওয়া Reward', 'Rewards earned')],
+                [n(card.rewardsEarned), tx('নেওয়া রিওয়ার্ড', 'Rewards earned')],
                 [l(relativeDays(card.lastVisitAt ? Date.parse(card.lastVisitAt) : null)), tx('শেষ ভিজিট', 'Last visit')],
               ].map(([v, k]) => (
                 <div key={k} className="rounded-[14px] bg-brand-soft px-1 py-2.5">
@@ -273,7 +273,7 @@ function CustomerView({ data }: { data: CashierCustomerDto }) {
           <section aria-label={tx('কার্ডের অগ্রগতি', 'Card progress')} className="relative flex flex-col gap-3.5 overflow-hidden rounded-[24px] p-[18px]" style={{ background: shop.color, color: shop.fg }}>
             <span aria-hidden="true" className="absolute -right-8 -top-10 size-[120px] rounded-full" style={{ background: shop.deco1 }} />
             <div className="relative flex items-baseline justify-between gap-2">
-              <span className="text-[15px] font-semibold">{tx(`চা জয় · ${n(total)}টি Stamp = ${shop.reward.bn}`, `ChaJoy · ${total} stamps = ${shop.reward.en}`)}</span>
+              <span className="text-[15px] font-semibold">{tx(`চা জয় · ${n(total)}টি স্ট্যাম্প = ${shop.reward.bn}`, `ChaJoy · ${total} stamps = ${shop.reward.en}`)}</span>
               <span className="whitespace-nowrap rounded-full px-3 font-display text-2xl font-extrabold" style={{ background: shop.stampBg, color: shop.stampFg }}>{n(card.stamps)}/{n(total)}</span>
             </div>
             <div className="relative grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.min(total, 10)}, minmax(0, 1fr))` }}>
@@ -303,7 +303,7 @@ function CustomerView({ data }: { data: CashierCustomerDto }) {
             !blocked && (
               <p className="flex items-start gap-2.5 rounded-2xl bg-tangerine-soft px-3.5 py-3 text-sm font-medium text-warn">
                 <AlertTriangle size={20} className="mt-px shrink-0" aria-hidden="true" />
-                {tx(`এই গ্রাহক আজ ${n(givenToday)}টি Stamp পেয়েছেন`, `This customer already got ${givenToday} ${plural(givenToday, 'stamp')} today`)}
+                {tx(`এই গ্রাহক আজ ${n(givenToday)}টি স্ট্যাম্প পেয়েছেন`, `This customer already got ${givenToday} ${plural(givenToday, 'stamp')} today`)}
               </p>
             )
           )}
@@ -312,7 +312,7 @@ function CustomerView({ data }: { data: CashierCustomerDto }) {
         <div className="flex min-w-0 flex-[2_1_280px] flex-col gap-3">
           {ready.length > 0 && (
             <Card className="flex flex-col gap-1 p-4">
-              <h2 className="font-bold">{tx('ব্যবহারের জন্য রেডি Reward', 'Rewards ready to give')}</h2>
+              <h2 className="font-bold">{tx('ব্যবহারের জন্য রেডি রিওয়ার্ড', 'Rewards ready to give')}</h2>
               <ul>
                 {ready.map((v) => {
                   const ids = v.choiceIds;
@@ -347,14 +347,14 @@ function CustomerView({ data }: { data: CashierCustomerDto }) {
           )}
 
           {noOutlet && (
-            <Notice tone="warn">{tx('আপনার অ্যাকাউন্টে কোনো আউটলেট ঠিক করা নেই, তাই Stamp দেওয়া যাবে না। মালিককে একটি আউটলেট দিতে বলুন।', 'No outlet is assigned to your account yet, so stamps cannot be given. Ask the owner to assign one.')}</Notice>
+            <Notice tone="warn">{tx('আপনার অ্যাকাউন্টে কোনো আউটলেট ঠিক করা নেই, তাই স্ট্যাম্প দেওয়া যাবে না। মালিককে একটি আউটলেট দিতে বলুন।', 'No outlet is assigned to your account yet, so stamps cannot be given. Ask the owner to assign one.')}</Notice>
           )}
 
           {blocked ? (
             <div className="flex flex-col gap-2.5 rounded-[18px] bg-danger-soft px-4 py-3.5 text-danger">
               <p className="flex items-start gap-2.5 font-bold">
                 <ShieldAlert size={20} className="mt-px shrink-0" aria-hidden="true" />
-                {tx(`দিনের সীমা শেষ: আজ ${n(givenToday)}টি Stamp দেওয়া হয়েছে (সীমা ${n(limit)}টি)।`, `Daily limit reached: ${givenToday} ${plural(givenToday, 'stamp')} given today (limit ${limit}).`)}
+                {tx(`দিনের সীমা শেষ: আজ ${n(givenToday)}টি স্ট্যাম্প দেওয়া হয়েছে (সীমা ${n(limit)}টি)।`, `Daily limit reached: ${givenToday} ${plural(givenToday, 'stamp')} given today (limit ${limit}).`)}
               </p>
               {isManagement ? (
                 <Button variant="danger" size="sm" className="self-start" disabled={busy || noOutlet} onClick={() => void addStamps({ count: 1, override: true })}>{overrideLabel}</Button>
@@ -378,7 +378,7 @@ function CustomerView({ data }: { data: CashierCustomerDto }) {
                     />
                   </Field>
                   <div className="flex flex-wrap gap-2">
-                    <Button type="submit" variant="danger" size="sm" disabled={busy || noOutlet || pin.length !== 6}>{busy ? tx('যাচাই হচ্ছে…', 'Checking…') : tx('অনুমতি দিন · ১টি Stamp', 'Approve · add 1 stamp')}</Button>
+                    <Button type="submit" variant="danger" size="sm" disabled={busy || noOutlet || pin.length !== 6}>{busy ? tx('যাচাই হচ্ছে…', 'Checking…') : tx('অনুমতি দিন · ১টি স্ট্যাম্প', 'Approve · add 1 stamp')}</Button>
                     <Button variant="ghost" size="sm" disabled={busy} onClick={closePin}>{tx('বাতিল', 'Cancel')}</Button>
                   </div>
                 </form>
@@ -389,7 +389,7 @@ function CustomerView({ data }: { data: CashierCustomerDto }) {
           ) : (
             <>
               <Stepper
-                label={tx('Stamp সংখ্যা', 'Stamps to add')}
+                label={tx('স্ট্যাম্প সংখ্যা', 'Stamps to add')}
                 value={n(amount)}
                 onDecrease={() => setQty(Math.max(1, amount - 1))}
                 onIncrease={() => setQty(Math.min(allowance, amount + 1))}
@@ -397,16 +397,16 @@ function CustomerView({ data }: { data: CashierCustomerDto }) {
                 increaseLabel={tx('বাড়ান', 'Increase')}
               />
               <Button size="lg" disabled={busy || noOutlet} onClick={() => void addStamps({ count: amount })}>
-                {busy ? tx('যোগ হচ্ছে…', 'Adding…') : tx(`+${n(amount)}টি Stamp দিন`, `Add ${amount} ${plural(amount, 'stamp')}`)}
+                {busy ? tx('যোগ হচ্ছে…', 'Adding…') : tx(`+${n(amount)}টি স্ট্যাম্প দিন`, `Add ${amount} ${plural(amount, 'stamp')}`)}
               </Button>
             </>
           )}
           <p className="flex min-h-[52px] items-center justify-center gap-2 rounded-[18px] border-[1.5px] border-dashed border-line2 px-3 text-center text-[15px] text-muted">
             <Gift size={18} aria-hidden="true" />
-            {tx(`Reward পেতে আরও ${n(remaining)}টি Stamp লাগবে`, `${remaining} more ${plural(remaining, 'stamp')} until the reward`)}
+            {tx(`রিওয়ার্ড পেতে আরও ${n(remaining)}টি স্ট্যাম্প লাগবে`, `${remaining} more ${plural(remaining, 'stamp')} until the reward`)}
           </p>
           <p className="px-1 text-center text-[13px] text-muted">
-            {tx(`প্রতি ৳${n(program.minPurchase)} বা তার বেশি কেনাকাটায় ১টি Stamp`, `1 stamp per purchase of ৳${n(program.minPurchase)} or more`)}
+            {tx(`প্রতি ৳${n(program.minPurchase)} বা তার বেশি কেনাকাটায় ১টি স্ট্যাম্প`, `1 stamp per purchase of ৳${n(program.minPurchase)} or more`)}
             {roomToday !== null && !blocked && ` · ${tx(`আজ আরও ${n(roomToday)}টি দেওয়া যাবে`, `${roomToday} more allowed today`)}`}
           </p>
         </div>

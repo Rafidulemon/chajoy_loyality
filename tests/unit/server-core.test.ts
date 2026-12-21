@@ -138,6 +138,22 @@ describe('environment check', () => {
     expect(() => env()).toThrow(/AUTH_SECRET/);
   });
 
+  it('treats the web push keys as all or nothing', () => {
+    set({ VAPID_PUBLIC_KEY: undefined, VAPID_PRIVATE_KEY: undefined, VAPID_SUBJECT: undefined });
+    expect(env().VAPID_PUBLIC_KEY).toBeUndefined(); // none: push is simply off
+    set({ VAPID_PUBLIC_KEY: 'A'.repeat(87), VAPID_PRIVATE_KEY: undefined, VAPID_SUBJECT: undefined });
+    expect(() => env()).toThrow(/VAPID_PRIVATE_KEY is required/);
+    set({ VAPID_PUBLIC_KEY: 'A'.repeat(87), VAPID_PRIVATE_KEY: 'B'.repeat(43), VAPID_SUBJECT: 'mailto:ops@example.com' });
+    expect(env().VAPID_SUBJECT).toBe('mailto:ops@example.com');
+  });
+
+  it('reads an empty push setting (a bare NAME= line) as not set, and checks the shape of the others', () => {
+    set({ VAPID_PUBLIC_KEY: '', VAPID_PRIVATE_KEY: '', VAPID_SUBJECT: '' });
+    expect(env().VAPID_PUBLIC_KEY).toBeUndefined();
+    set({ VAPID_PUBLIC_KEY: 'too-short', VAPID_PRIVATE_KEY: 'B'.repeat(43), VAPID_SUBJECT: 'ops' });
+    expect(() => env()).toThrow(/VAPID_PUBLIC_KEY must be/);
+  });
+
   it('names the problem variables but never prints their values', () => {
     set({ AUTH_SECRET: 'super-secret-but-too-short', DEV_OTP_CODE: '12' });
     let message = '';

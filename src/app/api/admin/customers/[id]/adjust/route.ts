@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { afterResponse } from '@/server/background';
+import { notifyStamps } from '@/server/domain/push';
 import { adjustStamps } from '@/server/domain/stamps';
 import { staffContext } from '@/server/domain/audit';
 import { toCardDto } from '@/server/domain/dto';
@@ -18,5 +20,7 @@ export const POST = staffRoute({ permission: 'stamps.adjust', params: z.object({
     actor: { id: staff.staff.id, role: staff.staff.role, branchId: staff.branchId },
     ctx: staffContext(staff, requestId),
   });
+  // Stamps added by hand reach the customer's phone too. Taking stamps away says nothing.
+  if (body.delta > 0) afterResponse('push.adjust', () => notifyStamps(result, 'adjust'));
   return { card: toCardDto(result.card), completed: result.completed, entryId: result.entry.id };
 });

@@ -2,11 +2,11 @@
 
 import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Bell, BellRing, Cake, ChevronRight, Clock, FileText, Globe, HelpCircle, LogOut, Moon, Pencil, Phone, Send, Shield, Smartphone, Trash2 } from 'lucide-react';
+import { Bell, BellRing, Cake, ChevronRight, Clock, Facebook, FileText, Globe, HelpCircle, LogOut, Moon, Pencil, Phone, PhoneCall, Send, Shield, Smartphone, Trash2 } from 'lucide-react';
 import { Button, Card, Notice, Segmented, Switch } from '@/components/ui';
 import { api } from '@/lib/api/client';
 import { errorText } from '@/lib/api/messages';
-import { externalLinks } from '@/lib/links';
+import { usePublicSettings } from '@/lib/api/settings';
 import { usePush } from '@/lib/api/push';
 import { signOut } from '@/lib/api/session';
 import type { MeDto } from '@/lib/contracts/dto';
@@ -49,6 +49,7 @@ export default function ProfilePage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const push = usePush(me?.id);
+  const help = usePublicSettings();
   const stats = [
     [lifetime, tx('স্ট্যাম্প', 'Stamps')],
     [earned, tx('রিওয়ার্ড', 'Rewards')],
@@ -168,13 +169,15 @@ export default function ProfilePage() {
             <Link href="/notifications" className="font-bold text-ink underline underline-offset-4">{tx('দেখুন', 'Open')}</Link>
           </Row>
         </Card>
-        {/* Only pages ChaJoy has published (see lib/links.ts): a row that goes nowhere is worse than no row. */}
-        {(externalLinks.help || externalLinks.privacy || externalLinks.terms) && (
+        {/* What the owner set on the Settings screen: a row that goes nowhere is worse than no row, so only those that are set. */}
+        {(help.contactPhone || help.facebookUrl || help.helpUrl || help.privacyUrl || help.termsUrl) && (
           <Card className="px-5 py-2">
             <h2 className="my-3 text-lg font-bold">{tx('সাহায্য', 'Help')}</h2>
-            {externalLinks.help && <LinkRow icon={<HelpCircle size={18} aria-hidden="true" />} color="#C5E47D" label={tx('সাহায্য ও সাপোর্ট', 'Help and support')} href={externalLinks.help} />}
-            {externalLinks.privacy && <LinkRow icon={<Shield size={18} aria-hidden="true" />} color="#97C334" label={tx('প্রাইভেসি পলিসি', 'Privacy policy')} href={externalLinks.privacy} />}
-            {externalLinks.terms && <LinkRow icon={<FileText size={18} aria-hidden="true" />} color="#F5D900" label={tx('শর্তাবলী', 'Terms of service')} href={externalLinks.terms} />}
+            {help.contactPhone && <LinkRow icon={<PhoneCall size={18} aria-hidden="true" />} color="#97C334" label={tx('চা জয়-এ কল করুন', 'Call ChaJoy')} value={formatPhone(help.contactPhone)} href={`tel:${help.contactPhone}`} />}
+            {help.facebookUrl && <LinkRow icon={<Facebook size={18} aria-hidden="true" />} color="#C5E47D" label={tx('ফেসবুকে চা জয়', 'ChaJoy on Facebook')} href={help.facebookUrl} />}
+            {help.helpUrl && <LinkRow icon={<HelpCircle size={18} aria-hidden="true" />} color="#F5D900" label={tx('সাহায্য ও সাপোর্ট', 'Help and support')} href={help.helpUrl} />}
+            {help.privacyUrl && <LinkRow icon={<Shield size={18} aria-hidden="true" />} color="#C5E47D" label={tx('প্রাইভেসি পলিসি', 'Privacy policy')} href={help.privacyUrl} />}
+            {help.termsUrl && <LinkRow icon={<FileText size={18} aria-hidden="true" />} color="#F5D900" label={tx('শর্তাবলী', 'Terms of service')} href={help.termsUrl} />}
           </Card>
         )}
         <Button variant="secondary" onClick={() => void signOut('customer')}><LogOut size={18} aria-hidden="true" />{tx('লগআউট', 'Log out')}</Button>

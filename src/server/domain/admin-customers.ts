@@ -2,7 +2,6 @@ import 'server-only';
 import type { Prisma, Tx } from '../db';
 import { fail } from '../errors';
 import type { StaffRole } from '@/lib/domain/permissions';
-import { ACTIVE_WINDOW_DAYS } from '@/lib/domain/rules';
 import { DAY } from '@/lib/domain/time';
 import type { AdminCustomerDto, AdminCustomerListDto, CustomerSegment } from '@/lib/contracts/admin';
 import type { AdminCustomersQuery } from '@/lib/contracts/schemas';
@@ -10,6 +9,7 @@ import { customerActivity } from './activity';
 import { toCardDto } from './dto';
 import { toRows } from './customers';
 import { getProgram, toProgramDto } from './program';
+import { readSettings } from './settings';
 
 /**
  * Customer groups (section 15). Reward ready = a voucher is waiting. Of the rest, Active = a visit in the last 30 days and
@@ -26,25 +26,26 @@ export function readyWhere(now: Date): Prisma.CustomerWhereInput {
  */
 const noVisitYet: Prisma.CustomerWhereInput = { OR: [{ card: { is: { lastVisitAt: null } } }, { card: { is: null } }] };
 
-export function recentWhere(now: Date): Prisma.CustomerWhereInput {
-  const cutoff = new Date(now.getTime() - ACTIVE_WINDOW_DAYS * DAY);
+/** `days` is the owner's "inactive after" setting (Settings screen). */
+export function recentWhere(now: Date, days: number): Prisma.CustomerWhereInput {
+  const cutoff = new Date(now.getTime() - days * DAY);
   return { OR: [{ card: { is: { lastVisitAt: { gte: cutoff } } } }, { AND: [noVisitYet, { joinedAt: { gte: cutoff } }] }] };
 }
 
 /** Not seen in the last 30 days: the exact opposite of `recentWhere`, written out so that no customer falls between the two. */
-export function lapsedWhere(now: Date): Prisma.CustomerWhereInput {
-  const cutoff = new Date(now.getTime() - ACTIVE_WINDOW_DAYS * DAY);
+export function lapsedWhere(now: Date, days: number): Prisma.CustomerWhereInput {
+  const cutoff = new Date(now.getTime() - days * DAY);
   return { OR: [{ card: { is: { lastVisitAt: { lt: cutoff } } } }, { AND: [noVisitYet, { joinedAt: { lt: cutoff } }] }] };
 }
 
-export function segmentWhere(segment: CustomerSegment, now: Date): Prisma.CustomerWhereInput {
+export function segmentWhere(segment: CustomerSegment, now: Date, inactiveDays: number): Prisma.CustomerWhereInput {
   switch (segment) {
     case 'ready':
       return readyWhere(now);
     case 'active':
-      return { AND: [{ NOT: readyWhere(now) }, recentWhere(now)] };
+      return { AND: [{ NOT: readyWhere(now) }, recentWhere(now, inactiveDays)] };
     case 'inactive':
-      return { AND: [{ NOT: readyWhere(now) }, lapsedWhere(now)] };
+      return { AND: [{ NOT: readyWhere(now) }, lapsedWhere(now, inactiveDays)] };
     default:
       return {};
   }
@@ -65,16 +66,17 @@ function orderBy(sort: AdminCustomersQuery['sort']): Prisma.CustomerOrderByWithR
 
 export async function listCustomers(tx: Tx, input: { query: AdminCustomersQuery; role: StaffRole; now: Date }): Promise<AdminCustomerListDto> {
   const { query, role, now } = input;
+  const { inactiveAfterDays: days } = await readSettings(tx);
   const base: Prisma.CustomerWhereInput = { deletedAt: null };
-  const where: Prisma.CustomerWhereInput = { AND: [base, segmentWhere(query.segment, now), searchWhere(query.q)] };
+  const where: Prisma.CustomerWhereInput = { AND: [base, segmentWhere(query.segment, now, days), searchWhere(query.q)] };
 
   const [items, total, all, active, ready, inactive] = await Promise.all([
     tx.customer.findMany({ where, orderBy: orderBy(query.sort), skip: (query.page - 1) * query.pageSize, take: query.pageSize, include: { card: true } }),
     tx.customer.count({ where }),
     tx.customer.count({ where: base }),
-    tx.customer.count({ where: { AND: [base, segmentWhere('active', now)] } }),
-    tx.customer.count({ where: { AND: [base, segmentWhere('ready', now)] } }),
-    tx.customer.count({ where: { AND: [base, segmentWhere('inactive', now)] } }),
+    tx.customer.count({ where: { AND: [base, segmentWhere('active', now, days)] } }),
+    tx.customer.count({ where: { AND: [base, segmentWhere('ready', now, days)] } }),
+    tx.customer.count({ where: { AND: [base, segmentWhere('inactive', now, days)] } }),
   ]);
   return { items: await toRows(tx, items, role, now), total, page: query.page, pageSize: query.pageSize, counts: { all, active, ready, inactive } };
 }
@@ -135,7 +137,8 @@ const csvCell = (value: string | number | null) => {
 
 /** MG-05: the filtered customer list as a CSV file. Owner only (BR-25). Read in batches so a large list does not load at once. */
 export async function exportCustomersCsv(tx: Tx, input: { segment: CustomerSegment; q?: string; now: Date; stampsPerCard: number }): Promise<string> {
-  const where: Prisma.CustomerWhereInput = { AND: [{ deletedAt: null }, segmentWhere(input.segment, input.now), searchWhere(input.q)] };
+  const { inactiveAfterDays } = await readSettings(tx);
+  const where: Prisma.CustomerWhereInput = { AND: [{ deletedAt: null }, segmentWhere(input.segment, input.now, inactiveAfterDays), searchWhere(input.q)] };
   const lines: string[] = [['Member no', 'Name', 'Mobile', 'Stamps', 'Visits', 'Rewards earned', 'Last visit', 'Joined', 'Offer SMS'].map(csvCell).join(',')];
   let cursor: string | undefined;
   for (;;) {

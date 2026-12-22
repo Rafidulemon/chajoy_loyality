@@ -22,7 +22,7 @@ const FALLBACK: ProgramDto = {
 
 /** The loyalty program as the server has it right now (stamps per card, rules, card colour). Public, so it works before sign-in. */
 export function useProgramDto(): ProgramDto {
-  const { data } = useSWR<ProgramDto>('/api/program', { fallbackData: FALLBACK, revalidateOnMount: true, refreshInterval: 60_000 });
+  const { data } = useSWR<ProgramDto>('/api/program', { fallbackData: FALLBACK, revalidateOnMount: true });
   return data ?? FALLBACK;
 }
 

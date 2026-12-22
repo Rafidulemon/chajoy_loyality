@@ -13,7 +13,7 @@ import { errorText } from '@/lib/api/messages';
 import { useProgram } from '@/lib/api/program';
 import type { CashierCustomerDto, RedeemResultDto, StampResultDto } from '@/lib/contracts/dto';
 import type { Voucher } from '@/lib/data';
-import { UNDO_WINDOW_MS } from '@/lib/domain/rules';
+import { usePublicSettings } from '@/lib/api/settings';
 import { bnDigits, relativeDays } from '@/lib/format';
 import { useI18n, type Text } from '@/lib/i18n';
 import { cn } from '@/lib/cn';
@@ -98,6 +98,7 @@ function CustomerView({ data }: { data: CashierCustomerDto }) {
   const [error, setError] = useState<Text | null>(null);
   /** The stamps from the last add that can still be cancelled. Cleared once the card completes, anything else happens, or the undo window closes. */
   const [undo, setUndo] = useState<{ entryId: string; count: number } | null>(null);
+  const { undoMinutes } = usePublicSettings();
   const [busy, setBusy] = useState(false);
   /** The server said no more stamps today, even though the screen's numbers had not caught up yet. */
   const [limitHit, setLimitHit] = useState(false);
@@ -129,9 +130,9 @@ function CustomerView({ data }: { data: CashierCustomerDto }) {
   // The server refuses an undo after ten minutes, so the button goes away then too.
   useEffect(() => {
     if (!undo) return;
-    const timer = window.setTimeout(() => setUndo(null), UNDO_WINDOW_MS);
+    const timer = window.setTimeout(() => setUndo(null), undoMinutes * 60_000);
     return () => window.clearTimeout(timer);
-  }, [undo]);
+  }, [undo, undoMinutes]);
 
   /** One write at a time: another tap while a request is open does nothing. */
   const run = async (work: () => Promise<void>) => {

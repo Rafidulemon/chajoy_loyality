@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { db } from '../db';
 import { randomToken, sha256 } from '../crypto';
 import type { StaffRole } from '@/lib/domain/permissions';
+import { readSettings } from '../domain/settings';
 
 /**
  * Sessions. After sign-in the browser holds a random 256-bit token in an httpOnly cookie; the database holds only its
@@ -17,7 +18,6 @@ import type { StaffRole } from '@/lib/domain/permissions';
 
 const CUSTOMER_DAYS = 90;
 const STAFF_HOURS = 12;
-export const STAFF_IDLE_MINUTES = 30;
 /** `lastSeenAt` is refreshed at most this often, so a busy screen does not write on every request. */
 const TOUCH_MS = 60_000;
 
@@ -56,12 +56,14 @@ export async function startCustomerSession(customerId: string, meta: Meta, now =
 export async function startStaffSession(staffId: string, branchId: string | null, meta: Meta, now = new Date()) {
   const token = randomToken();
   const maxAge = STAFF_HOURS * 3600;
+  // The idle time is the owner's setting; a session keeps the value it started with.
+  const { staffIdleMinutes } = await readSettings();
   await db().session.create({
     data: {
       tokenHash: sha256(token),
       staffId,
       branchId,
-      idleMinutes: STAFF_IDLE_MINUTES,
+      idleMinutes: staffIdleMinutes,
       createdAt: now,
       lastSeenAt: now,
       expiresAt: new Date(now.getTime() + maxAge * 1000),

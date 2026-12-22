@@ -17,7 +17,10 @@ export type ActivityFilters = { kind: ActivityKind; branch: string; staff: strin
 
 const PAGE = 40;
 
-/** The log for these filters, newest first, a page at a time. Boundary rows repeated by the server are dropped here. */
+/**
+ * The log for these filters, newest first, a page at a time. Boundary rows repeated by the server are dropped here. Never
+ * reloads on its own (no timer, not on returning to the tab or coming back online): the screen's Refresh button calls `reload`.
+ */
 export function useActivityLog(filters: ActivityFilters) {
   const { data, error, size, setSize, isLoading, isValidating, mutate } = useSWRInfinite<ActivityLogDto>(
     (index, previous: ActivityLogDto | null) => {
@@ -30,7 +33,7 @@ export function useActivityLog(filters: ActivityFilters) {
         before: index === 0 ? undefined : (previous?.nextBefore ?? undefined),
       });
     },
-    { revalidateFirstPage: true, refreshInterval: 60_000 },
+    { revalidateFirstPage: false, revalidateOnFocus: false, revalidateOnReconnect: false },
   );
   const items = useMemo(() => {
     const seen = new Set<string>();
@@ -46,7 +49,8 @@ export function useActivityLog(filters: ActivityFilters) {
     hasMore: !!last?.nextBefore,
     loadingMore: isValidating && size > (data?.length ?? 0),
     loadMore: () => void setSize(size + 1),
-    reload: () => void mutate(),
+    /** Fetches every loaded page again; resolves when they have arrived (or failed). */
+    reload: () => mutate().then(() => undefined),
   };
 }
 
@@ -120,6 +124,17 @@ const BRANCH_FIELD: Record<string, Text> = {
   openMinute: t('খোলা-বন্ধের সময়', 'hours'),
   closeMinute: t('খোলা-বন্ধের সময়', 'hours'),
 };
+const SETTING_FIELD: Record<string, Text> = {
+  contactPhone: t('যোগাযোগের নম্বর', 'contact number'),
+  facebookUrl: t('ফেসবুক পেজ', 'Facebook page'),
+  helpUrl: t('সাহায্যের পেজ', 'help page'),
+  privacyUrl: t('প্রাইভেসি পলিসি', 'privacy policy'),
+  termsUrl: t('শর্তাবলী', 'terms'),
+  rewardValidDays: t('রিওয়ার্ডের মেয়াদ', 'reward validity'),
+  inactiveAfterDays: t('নিষ্ক্রিয়ের দিন', 'inactive days'),
+  undoMinutes: t('বাতিলের সময়', 'undo window'),
+  staffIdleMinutes: t('স্টাফ লগআউটের সময়', 'staff sign-out time'),
+};
 const SEGMENT: Record<string, Text> = {
   all: t('সব গ্রাহক', 'all customers'),
   active: t('সক্রিয়', 'active'),
@@ -188,6 +203,8 @@ function changeSentence(i: ChangeLogItemDto): ActivitySentence {
       const name = i.target.name ? same(`“${i.target.name}”`) : t('একটি', 'an');
       return s(join(t('SMS ক্যাম্পেইন তৈরি করেছেন: ', 'created SMS campaign '), name, n !== null ? t(` (${bnDigits(String(n))} জন)`, ` for ${n} people`) : same('')));
     }
+    case 'settings.update':
+      return s(join(t('সেটিংস বদলেছেন: ', 'changed settings: '), fieldList(d.fields, SETTING_FIELD)));
     case 'sms.balance':
       return s(t(`SMS ব্যালান্স ${bnDigits(String(d.balance ?? ''))} করেছেন`, `set the SMS balance to ${d.balance ?? ''}`));
     case 'staff.create':

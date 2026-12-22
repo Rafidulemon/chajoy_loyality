@@ -10,6 +10,8 @@ import { adminCustomersExportHref, asciiDigits, useAdminCustomers, useCan, useDe
 import { toCustomer } from '@/lib/api/adapters';
 import { api } from '@/lib/api/client';
 import { useProgram } from '@/lib/api/program';
+import { useAdminSettings } from '@/lib/api/settings';
+import { DEFAULT_SETTINGS } from '@/lib/domain/settings';
 import type { AdminCustomerDto, CustomerSegment } from '@/lib/contracts/admin';
 import type { CustomerStatus } from '@/lib/data';
 import { normalizePhone } from '@/lib/domain/phone';
@@ -24,6 +26,7 @@ const PAGE_SIZE = 25;
 
 export default function CustomersPage() {
   const { tx, l, n } = useI18n();
+  const inactiveDays = useAdminSettings().settings?.inactiveAfterDays ?? DEFAULT_SETTINGS.inactiveAfterDays;
   const can = useCan();
   const shop = useProgram();
   const refreshCustomers = useRefreshCustomers();
@@ -62,7 +65,7 @@ export default function CustomersPage() {
     { id: 'all', label: tx('সব', 'All') },
     { id: 'active', label: tx('সক্রিয়', 'Active') },
     { id: 'ready', label: tx('রিওয়ার্ড রেডি', 'Reward ready') },
-    { id: 'inactive', label: tx('৩০ দিনে আসেননি', 'Not seen in 30 days') },
+    { id: 'inactive', label: tx(`${n(inactiveDays)} দিনে আসেননি`, `Not seen in ${inactiveDays} days`) },
   ];
 
   // Adding a customer. The dashboard's "Add customer" button links here with ?add=1.

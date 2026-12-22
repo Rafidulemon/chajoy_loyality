@@ -2,11 +2,12 @@ import 'server-only';
 import type { Tx } from '../db';
 import { fail } from '../errors';
 import { generateVoucherCode } from '../crypto';
-import { applyStamps, CARD_VOUCHER_DAYS, rewardTitle } from '@/lib/domain/rules';
+import { applyStamps, rewardTitle } from '@/lib/domain/rules';
 import { addDays, dhakaDateColumn } from '@/lib/domain/time';
 import { rewardItemsOf } from './program';
 import type { Card, Offer, Program, StampEntry, Voucher } from '@/generated/prisma/client';
 import type { StampSource } from '@/generated/prisma/enums';
+import { readSettings } from './settings';
 
 /**
  * The only code that changes a customer's stamps and cards. Everything that earns, takes away or converts stamps
@@ -117,6 +118,8 @@ export async function issueCardVouchers(
   input: { customerId: string; program: Program; times: number; triggerEntryId: string | null; at: Date },
 ): Promise<Voucher[]> {
   if (input.times <= 0) return [];
+  // How long a card reward lasts is the owner's setting (Settings screen), read when the card fills.
+  const { rewardValidDays } = await readSettings(tx);
   const items = rewardItemsOf(input.program.rewardItems);
   const title = rewardTitle(items);
   const choices: ChoiceJson[] = items.map((i) => ({ id: i.id, nameBn: i.name.bn, nameEn: i.name.en }));
@@ -135,7 +138,7 @@ export async function issueCardVouchers(
         sourceEn: 'Card completed',
         choices,
         issuedAt: input.at,
-        expiresAt: addDays(input.at, CARD_VOUCHER_DAYS),
+        expiresAt: addDays(input.at, rewardValidDays),
       },
     });
     await tx.notification.create({

@@ -4,13 +4,14 @@
  * The customer app's view of the server: the signed-in customer's card, vouchers, claimed offers and the offers that are live.
  * One provider (mounted in the customer layout) loads it, and every customer screen reads it with `useWallet()`.
  *
- * How a stamp added at the counter reaches the phone (NF-04): the app asks a tiny version number every 2 seconds while the screen
- * is visible, and loads the whole wallet only when that number changes. When the new wallet has more stamps, or a new card
- * reward, the provider raises `pulse` (the stamp animation and the toast) and `unlocked` (the "Reward unlocked" dialog).
+ * Nothing reloads on a timer, or on returning to the tab. The wallet loads when the app opens, after the customer's own changes
+ * (claiming an offer), when they close the member QR (so a stamp just given at the counter shows) and when they press Refresh
+ * in the header (`refresh`, which reloads everything the customer app shows). When the new wallet has more stamps, or a new
+ * card reward, the provider raises `pulse` (the stamp animation and the toast) and `unlocked` (the "Reward unlocked" dialog).
  */
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import useSWR from 'swr';
+import useSWR, { useSWRConfig } from 'swr';
 import { isClaimable, type Offer, type Voucher } from './data';
 import type { MeDto, WalletDto } from './contracts/dto';
 import { api } from './api/client';
@@ -46,27 +47,23 @@ type WalletValue = {
   unlocked: string | null;
   claimOffer: (offer: Offer) => Promise<void>;
   dismissUnlock: () => void;
+  /** Reloads everything the customer app shows (wallet, notifications, history, outlets, program, settings). */
   refresh: () => Promise<void>;
 };
+
+/** The requests behind the customer app's screens; history pages are `$inf$`-prefixed keys, hence `includes`. */
+const isCustomerKey = (key: unknown) =>
+  typeof key === 'string' && (key.includes('/api/me/') || ['/api/branches', '/api/program', '/api/settings'].some((k) => key.startsWith(k)));
 
 const WalletContext = createContext<WalletValue | null>(null);
 
 const memberCode = (no: number) => `CJ-${String(no).padStart(6, '0')}`;
 
 export function WalletProvider({ children }: { children: ReactNode }) {
-  const { data, mutate } = useSWR<WalletDto>('/api/me/wallet', { refreshInterval: 60_000, revalidateOnFocus: true, keepPreviousData: true });
-  // Every 2 seconds while the screen is visible: a stamp shows within the 3 seconds the business documentation asks for (NF-04).
-  const { data: version } = useSWR<{ v: string }>('/api/me/version', { refreshInterval: 2000, revalidateOnFocus: true, dedupingInterval: 1000 });
+  const { data, mutate } = useSWR<WalletDto>('/api/me/wallet', { keepPreviousData: true });
+  const { mutate: mutateAll } = useSWRConfig();
   const [pulse, setPulse] = useState<Pulse | null>(null);
   const [unlocked, setUnlocked] = useState<string | null>(null);
-
-  // Load the wallet again when the version number moves.
-  const lastVersion = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (!version) return;
-    if (lastVersion.current !== undefined && lastVersion.current !== version.v) void mutate();
-    lastVersion.current = version.v;
-  }, [version, mutate]);
 
   // Share the program the wallet came with, so every screen's card follows a change at once.
   const { mutate: setProgram } = useSWR('/api/program', null, { revalidateOnMount: false });
@@ -99,8 +96,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   );
   const dismissUnlock = useCallback(() => setUnlocked(null), []);
   const refresh = useCallback(async () => {
-    await mutate();
-  }, [mutate]);
+    await mutateAll(isCustomerKey);
+  }, [mutateAll]);
 
   const value = useMemo<WalletValue>(() => {
     const now = Date.now();
@@ -163,6 +160,7 @@ export function useCardView() {
  */
 export function useMemberQr(): string | null {
   const { data } = useSWR<{ token: string; expiresAt: string; refreshInSec: number }>('/api/me/qr', {
+    // The one timer left in the customer app, and it has to stay: an old code stops working at the counter.
     refreshInterval: (d) => (d?.refreshInSec ?? 60) * 1000,
     revalidateOnFocus: true,
     dedupingInterval: 5000,

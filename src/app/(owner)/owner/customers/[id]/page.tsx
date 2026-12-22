@@ -12,6 +12,8 @@ import { adminCustomerKey, birthdayText, fetchCustomerActivity, fullDate, member
 import { toCustomer, toTimelineEntry } from '@/lib/api/adapters';
 import { api, isApiError } from '@/lib/api/client';
 import { useProgram } from '@/lib/api/program';
+import { useAdminSettings } from '@/lib/api/settings';
+import { DEFAULT_SETTINGS } from '@/lib/domain/settings';
 import type { AdjustResultDto, AdminCustomerDto } from '@/lib/contracts/admin';
 import type { ActivityDto } from '@/lib/contracts/dto';
 import { useI18n, type Text } from '@/lib/i18n';
@@ -218,6 +220,7 @@ function NoteCard({ id, note }: { id: string; note: string | null }) {
 
 function Loaded({ data }: { data: AdminCustomerDto }) {
   const { tx, l, n } = useI18n();
+  const inactiveDays = useAdminSettings().settings?.inactiveAfterDays ?? DEFAULT_SETTINGS.inactiveAfterDays;
   const shop = useProgram();
   const { row, profile, card, program, stats } = data;
   const view = useMemo(() => toCustomer(row), [row]);
@@ -255,7 +258,7 @@ function Loaded({ data }: { data: AdminCustomerDto }) {
             <div className="flex basis-full flex-wrap gap-1.5">
               <Badge tone="ok">{stats.visits < 10 ? tx('নতুন', 'New') : tx('নিয়মিত', 'Regular')}</Badge>
               {row.hasReadyVoucher && <Badge tone="warn">{tx('রিওয়ার্ড রেডি', 'Reward ready')}</Badge>}
-              {row.status === 'inactive' && <Badge tone="danger">{tx('৩০ দিনে আসেননি', 'Not seen in 30 days')}</Badge>}
+              {row.status === 'inactive' && <Badge tone="danger">{tx(`${n(inactiveDays)} দিনে আসেননি`, `Not seen in ${inactiveDays} days`)}</Badge>}
             </div>
           </Card>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3">

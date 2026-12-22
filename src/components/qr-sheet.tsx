@@ -13,8 +13,8 @@ import { useCardView, useMemberQr, useWallet } from '@/lib/wallet';
 
 /**
  * The member QR on a full white screen, for the counter: one tap from the card, big enough to scan at arm's length.
- * It stays white in dark mode on purpose (a scanner reads dark on white best), and it closes by itself when the
- * stamp lands, so the customer sees the stamp pressed onto the card.
+ * It stays white in dark mode on purpose (a scanner reads dark on white best). Closing it reloads the card, so a stamp
+ * given at the counter is pressed onto the card as soon as the customer comes back to it.
  */
 export function QrSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { tx, n } = useI18n();
@@ -108,20 +108,15 @@ export function QrSheet({ open, onClose }: { open: boolean; onClose: () => void 
   );
 }
 
-/** The big "Show QR" button that opens the QR sheet. Closes the sheet when a new stamp lands. */
+/** The big "Show QR" button that opens the QR sheet. Closing the sheet reloads the card (the app does not check on its own). */
 export function ShowQrButton({ className }: { className?: string }) {
   const { tx } = useI18n();
-  const { pulse } = useWallet();
+  const { refresh } = useWallet();
   const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
-  const seen = useRef(pulse?.at);
-
-  useEffect(() => {
-    if (pulse?.at && pulse.at !== seen.current) {
-      seen.current = pulse.at;
-      setOpen(false);
-    }
-  }, [pulse]);
+  const close = useCallback(() => {
+    setOpen(false);
+    void refresh();
+  }, [refresh]);
 
   return (
     <>

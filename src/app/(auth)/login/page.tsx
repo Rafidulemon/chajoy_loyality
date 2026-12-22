@@ -7,7 +7,7 @@ import { BrandPenguin } from '@/components/brand';
 import { Button, Field, Notice } from '@/components/ui';
 import { api } from '@/lib/api/client';
 import { errorText, retryAfter } from '@/lib/api/messages';
-import { externalLinks } from '@/lib/links';
+import { usePublicSettings } from '@/lib/api/settings';
 import { safeNext, useSession } from '@/lib/api/session';
 import { normalizePhone } from '@/lib/domain/phone';
 import { useI18n, type Text } from '@/lib/i18n';
@@ -39,7 +39,7 @@ function MiniCard({ className }: { className: string }) {
   );
 }
 
-/** A link to one of ChaJoy's pages once it is configured (lib/links.ts), plain words until then. */
+/** A link to one of ChaJoy's pages once the owner has set it (Settings), plain words until then. */
 function LegalLink({ href, children }: { href: string | null; children: ReactNode }) {
   if (!href) return <>{children}</>;
   return <a href={href} target="_blank" rel="noreferrer" className="font-semibold text-ink underline underline-offset-2">{children}</a>;
@@ -52,6 +52,7 @@ function LoginForm() {
   const router = useRouter();
   const next = useSearchParams().get('next');
   const { customer, loading } = useSession();
+  const links = usePublicSettings();
   const [step, setStep] = useState<'phone' | 'otp'>('phone');
   const [phone, setPhone] = useState('');
   const [phoneError, setPhoneError] = useState<Text | null>(null);
@@ -168,9 +169,9 @@ function LoginForm() {
             <Button type="submit" size="lg" disabled={busy}>{busy ? tx('পাঠানো হচ্ছে…', 'Sending…') : tx('OTP পাঠান', 'Send code')}</Button>
             <p className="text-center text-[13px] text-muted">
               {tx('চালিয়ে গেলে আপনি আমাদের ', 'By continuing you agree to our ')}
-              <LegalLink href={externalLinks.terms}>{tx('শর্তাবলী', 'Terms')}</LegalLink>
+              <LegalLink href={links.termsUrl}>{tx('শর্তাবলী', 'Terms')}</LegalLink>
               {tx(' ও ', ' and ')}
-              <LegalLink href={externalLinks.privacy}>{tx('প্রাইভেসি পলিসি', 'Privacy policy')}</LegalLink>
+              <LegalLink href={links.privacyUrl}>{tx('প্রাইভেসি পলিসি', 'Privacy policy')}</LegalLink>
               {tx('-তে সম্মত হচ্ছেন', '.')}
             </p>
           </form>

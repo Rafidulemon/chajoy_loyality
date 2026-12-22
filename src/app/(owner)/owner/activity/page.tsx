@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Gift, Minus, Pencil, Plus, UserPlus, type LucideIcon } from 'lucide-react';
-import { LoadError, Skeleton } from '@/components/owner-feedback';
+import { LoadError, RefreshButton, Skeleton } from '@/components/owner-feedback';
 import { OwnerHeader } from '@/components/owner-header';
 import { Button, Card, IconChip, Segmented, inputClass } from '@/components/ui';
 import { actorRole, sentenceOf, useActivityLog, type ActivityKind, type ActivitySentence } from '@/lib/api/admin-activity';
@@ -73,11 +73,12 @@ export default function ActivityPage() {
             {staffList!.map((s) => <option key={s.id} value={s.id}>{s.name} · {l(ROLE_TEXT[s.role])}</option>)}
           </select>
         )}
+        <RefreshButton onRefresh={reload} data={loading ? undefined : items} busy={loading} className="ml-auto" />
       </div>
 
       <Card className="px-0 py-0">
         {error && !items.length ? (
-          <LoadError error={error} onRetry={reload} className="m-5" />
+          <LoadError error={error} onRetry={() => void reload()} className="m-5" />
         ) : loading ? (
           <ul aria-busy="true" role="status">
             <li className="sr-only">{tx('লোড হচ্ছে…', 'Loading…')}</li>

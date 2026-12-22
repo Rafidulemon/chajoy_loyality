@@ -10,6 +10,7 @@ import type { SmsAudienceDto, SmsCampaignDto, SmsOverviewDto } from '@/lib/contr
 import type { SmsCampaignCreate } from '@/lib/contracts/schemas';
 import { writeAudit, type RequestContext } from './audit';
 import { lapsedWhere, readyWhere } from './admin-customers';
+import { readSettings } from './settings';
 
 /**
  * SMS campaigns (MG-15, MG-16, BR-22 to BR-24).
@@ -35,7 +36,7 @@ export async function audienceRecipients(tx: Tx, audience: SmsAudience, now: Dat
     case 'ALL':
       return tx.customer.findMany({ where: base, select });
     case 'LAPSED':
-      return tx.customer.findMany({ where: { AND: [base, lapsedWhere(now)] }, select });
+      return tx.customer.findMany({ where: { AND: [base, lapsedWhere(now, (await readSettings(tx)).inactiveAfterDays)] }, select });
     case 'REWARD_READY':
       return tx.customer.findMany({ where: { AND: [base, readyWhere(now)] }, select });
     case 'BIRTHDAY_WEEK': {

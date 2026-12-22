@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pencil, Plus, Send, Trash2, X } from 'lucide-react';
 import { OwnerHeader } from '@/components/owner-header';
 import { GLOSS, OfferSlideBody } from '@/components/offer-bar';
@@ -131,6 +131,10 @@ export default function OffersAdminPage() {
   const { tx, l, n } = useI18n();
   const { rows, error, isLoading, mutate: mutateOffers } = useAdminOffers();
   const [draft, setDraft] = useState<Draft | null>(null);
+  // The dashboard's "New offer" shortcut links here with ?add=1.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('add')) setDraft(blank());
+  }, []);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<Text | null>(null);
   const [listError, setListError] = useState<Text | null>(null);

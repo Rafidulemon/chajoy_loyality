@@ -48,7 +48,7 @@ export function toNotification(n: NotificationDto, now = Date.now()): Notificati
 
 /** The customer's notifications, newest first, with a way to mark them all read. */
 export function useNotifications() {
-  const { data, isLoading, mutate } = useSWR<NotificationsDto>('/api/me/notifications', { refreshInterval: 30_000 });
+  const { data, isLoading, mutate } = useSWR<NotificationsDto>('/api/me/notifications');
   const items = useMemo(() => (data?.items ?? []).map((n) => toNotification(n)), [data]);
   return {
     items,

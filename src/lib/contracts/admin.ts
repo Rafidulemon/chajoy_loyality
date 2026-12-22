@@ -7,28 +7,45 @@ import type { ActivityDto, BranchDto, CardDto, CustomerRowDto, FeedItemDto, Iso,
 // Dashboard (MG-01, MG-02)
 // ---------------------------------------------------------------------------------------------
 
+/** How far back the dashboard looks: the last 7, 30 or 90 Dhaka days, today included. */
+export type DashboardDays = 7 | 30 | 90;
+
 export type DashboardDto = {
   /** The outlets the numbers cover, or null for all of them. A manager sees their own outlets only. */
   branchIds: string[] | null;
+  days: DashboardDays;
+  /** Each figure for the period, and for the same length of time just before it (for the change). */
   totals: {
+    /** All members, or for an outlet view the members who joined there. Not tied to the period. */
     customers: number;
-    /** Joined in the last 30 days. */
     newCustomers: number;
-    /** Net stamps in the last 30 days, and in the 30 days before that, for the "vs previous" note. */
+    newCustomersPrevious: number;
+    /** Stamps given at the counter (purchases, net of undos). */
     stamps: number;
     stampsPrevious: number;
+    visits: number;
+    visitsPrevious: number;
     rewardsRedeemed: number;
-    /** Members with a visit in the last 30 days. */
+    rewardsPrevious: number;
+    /** Members with a visit in the period. */
     activeMembers: number;
-    /** Members with 2+ visits in the last 30 days, divided by active members (0 to 1). */
+    /** Members with 2+ visits in the period, divided by active members (0 to 1). */
     returnRate: number;
   };
-  /** The last 7 days in Dhaka, oldest first. `day` is "YYYY-MM-DD". */
-  weeklyVisits: { day: string; visits: number }[];
-  /** The reward items customers chose most in the last 30 days. */
+  /** One row per Dhaka day of the period, oldest first. `day` is "YYYY-MM-DD". */
+  daily: { day: string; stamps: number; visits: number; rewards: number; newCustomers: number }[];
+  /** Counter work (stamps given and rewards handed out) by hour of the day in Dhaka, 0 to 23. */
+  hours: { hour: number; count: number }[];
+  /** Visits by weekday, 0 = Sunday. */
+  weekdays: { weekday: number; visits: number }[];
+  /** Each outlet's figures for the period, busiest first. Empty when the view covers a single outlet. */
+  outlets: { id: string; name: TextPair; chip: string; stamps: number; visits: number; rewards: number; newCustomers: number }[];
+  /** The reward items customers chose most in the period. */
   popularRewards: { id: string; name: TextPair; count: number }[];
+  /** The members with the most visits in the period. */
   topCustomers: { id: string; name: string | null; visits: number }[];
   recent: FeedItemDto[];
+  /** Company-wide, whatever the outlet: SMS and offers are not per outlet. */
   sms: { balance: number; usedThisMonth: number };
   offers: { live: number; paused: number; claims: number };
 };

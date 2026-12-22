@@ -1,8 +1,11 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
+import { RefreshCw } from 'lucide-react';
 import { errorText, isSignedOut } from '@/lib/api/messages';
 import { cn } from '@/lib/cn';
+import { clock } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
 import { Button } from './ui';
 
@@ -37,6 +40,44 @@ export function LoadError({ error, onRetry, className }: { error: unknown; onRet
           </Button>
         )
       )}
+    </div>
+  );
+}
+
+/**
+ * "Updated 11:00 AM [Refresh]": management screens never reload on their own, so this is how someone gets the latest. `data`
+ * is what the screen shows (undefined until the first load); each time it arrives the time moves on. `busy` is true while
+ * the screen is already loading something (another filter, say). The button waits for `onRefresh` to finish.
+ */
+export function RefreshButton({ onRefresh, data, busy = false, className }: { onRefresh: () => Promise<unknown>; data: unknown; busy?: boolean; className?: string }) {
+  const { tx, l } = useI18n();
+  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
+  const [asked, setAsked] = useState(false);
+  useEffect(() => {
+    if (data !== undefined && !busy) setUpdatedAt(Date.now());
+  }, [data, busy]);
+  const working = busy || asked;
+  const refresh = () => {
+    setAsked(true);
+    void onRefresh().finally(() => {
+      setAsked(false);
+      setUpdatedAt(Date.now());
+    });
+  };
+  return (
+    <div className={cn('flex items-center gap-2.5', className)}>
+      <span role="status" className="text-[13px] font-semibold text-muted">
+        {working ? tx('আপডেট হচ্ছে…', 'Updating…') : updatedAt ? tx(`আপডেট: ${l(clock(updatedAt))}`, `Updated ${l(clock(updatedAt))}`) : ''}
+      </span>
+      <button
+        type="button"
+        onClick={refresh}
+        disabled={working}
+        className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-line2 bg-surface px-3.5 text-[14px] font-semibold text-ink hover:bg-surface2 disabled:cursor-wait disabled:opacity-70"
+      >
+        <RefreshCw size={17} strokeWidth={2.2} aria-hidden="true" className={cn(working && 'animate-spin')} />
+        {tx('রিফ্রেশ', 'Refresh')}
+      </button>
     </div>
   );
 }

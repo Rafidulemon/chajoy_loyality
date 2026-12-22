@@ -2,7 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import { maskPhone } from '@/lib/domain/phone';
 import { seesFullPhone, type StaffRole } from '@/lib/domain/permissions';
-import { ACTIVE_WINDOW_DAYS, voucherStatus } from '@/lib/domain/rules';
+import { voucherStatus } from '@/lib/domain/rules';
 import { DAY } from '@/lib/domain/time';
 import type { Branch, Card, Customer, Offer, Voucher } from '@/generated/prisma/client';
 import type { BranchDto, CardDto, CustomerRowDto, CustomerStatusDto, MeDto, OfferDto, TextPair, VoucherDto } from '@/lib/contracts/dto';
@@ -95,18 +95,18 @@ export function toMeDto(c: Customer): MeDto {
 }
 
 /**
- * Active = a visit in the last 30 days, Reward ready = at least one voucher waiting, Not seen = neither (section 15).
+ * Active = a visit within `inactiveDays` (the owner's setting, 30 by default), Reward ready = at least one voucher waiting, Not seen = neither (section 15).
  * A customer who joined in the app and has not been to a counter yet counts from the day they joined.
  */
-export function customerStatus(c: { lastVisitAt: Date | null; joinedAt: Date }, hasReadyVoucher: boolean, now: Date): CustomerStatusDto {
+export function customerStatus(c: { lastVisitAt: Date | null; joinedAt: Date }, hasReadyVoucher: boolean, now: Date, inactiveDays: number): CustomerStatusDto {
   if (hasReadyVoucher) return 'ready';
   const lastSeen = c.lastVisitAt ?? c.joinedAt;
-  return now.getTime() - lastSeen.getTime() > ACTIVE_WINDOW_DAYS * DAY ? 'inactive' : 'active';
+  return now.getTime() - lastSeen.getTime() > inactiveDays * DAY ? 'inactive' : 'active';
 }
 
 export type CustomerWithCard = Customer & { card: Card | null };
 
-export function toCustomerRowDto(c: CustomerWithCard, opts: { hasReadyVoucher: boolean; role: StaffRole; now: Date }): CustomerRowDto {
+export function toCustomerRowDto(c: CustomerWithCard, opts: { hasReadyVoucher: boolean; role: StaffRole; now: Date; inactiveDays: number }): CustomerRowDto {
   return {
     id: c.id,
     memberNo: c.memberNo,
@@ -118,6 +118,6 @@ export function toCustomerRowDto(c: CustomerWithCard, opts: { hasReadyVoucher: b
     lastVisitAt: c.card?.lastVisitAt?.toISOString() ?? null,
     joinedAt: c.joinedAt.toISOString(),
     hasReadyVoucher: opts.hasReadyVoucher,
-    status: customerStatus({ lastVisitAt: c.card?.lastVisitAt ?? null, joinedAt: c.joinedAt }, opts.hasReadyVoucher, opts.now),
+    status: customerStatus({ lastVisitAt: c.card?.lastVisitAt ?? null, joinedAt: c.joinedAt }, opts.hasReadyVoucher, opts.now, opts.inactiveDays),
   };
 }

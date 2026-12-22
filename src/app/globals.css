@@ -25,6 +25,8 @@
   --info: #0b4f7a;
   --danger: #b42318;
   --danger-soft: #fee4e2;
+  /* The dropdown arrow, drawn so it sits away from the border (see select below). */
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234e6170' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   color-scheme: light;
 }
 
@@ -51,6 +53,7 @@
   --info: #9ed8ff;
   --danger: #ff9a90;
   --danger-soft: #3d1a18;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ababab' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   color-scheme: dark;
 }
 
@@ -64,6 +67,22 @@
   :focus-visible {
     outline: 3px solid #F5D900;
     outline-offset: 2px;
+  }
+  /* Every dropdown: our own chevron, 14px in from the border, with room for it on the right, instead of the browser's arrow
+     pressed against the edge. !important so a padding utility on the element cannot cover the chevron. */
+  select {
+    appearance: none;
+    -webkit-appearance: none;
+    background-image: var(--select-chevron);
+    background-repeat: no-repeat;
+    background-position: right 14px center;
+    background-size: 16px 16px;
+    padding-right: 42px !important;
+    cursor: pointer;
+  }
+  select:disabled {
+    cursor: not-allowed;
+    opacity: 0.7;
   }
   input::placeholder,
   textarea::placeholder {

@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
-import type { AdminBranchDto, AdminCustomerDto, AdminCustomerListDto, CustomerSegment, DashboardDto } from '@/lib/contracts/admin';
+import type { AdminBranchDto, AdminCustomerDto, AdminCustomerListDto, CustomerSegment, DashboardDays, DashboardDto } from '@/lib/contracts/admin';
 import type { ActivityDto, Iso, StaffRoleDto } from '@/lib/contracts/dto';
 import { can, type Permission, type StaffRole } from '@/lib/domain/permissions';
 import { bnDigits, day } from '@/lib/format';
@@ -38,12 +38,26 @@ export const adminCustomersExportHref = (p: Pick<CustomerListParams, 'segment' |
 // Hooks
 // ---------------------------------------------------------------------------------------------
 
-/** The dashboard numbers. A manager gets their own outlets, an owner gets all of them. Reloads every minute so the activity list stays fresh. */
-export function useAdminDashboard() {
-  const { data, error, isLoading, mutate } = useSWR<DashboardDto>(ADMIN_DASHBOARD_KEY, { refreshInterval: 60_000, keepPreviousData: true });
-  const reload = useCallback(() => void mutate(), [mutate]);
-  return { dashboard: data, error, loading: isLoading, reload };
+/**
+ * The dashboard numbers for one outlet (`branch`, or '' for all the viewer may see) over the last `days` days. Never reloads
+ * on its own (no timer, not on returning to the tab or coming back online): the figures change when the viewer picks
+ * another outlet or period, presses Refresh (`reload`), or saves a change that reloads the dashboard. While a new outlet or
+ * period loads, the previous figures stay (`refreshing`), so the page does not jump.
+ */
+export function useAdminDashboard(filter: { branch: string; days: DashboardDays } = { branch: '', days: 30 }) {
+  const key = withQuery(ADMIN_DASHBOARD_KEY, { branch: filter.branch || undefined, days: filter.days });
+  const { data, error, isLoading, isValidating, mutate } = useSWR<DashboardDto>(key, {
+    keepPreviousData: true,
+    revalidateOnFocus: false,
+    revalidateOnReconnect: false,
+  });
+  /** Fetches the figures again now; resolves when they have arrived (or failed). */
+  const reload = useCallback(() => mutate().then(() => undefined), [mutate]);
+  return { dashboard: data, error, loading: isLoading, refreshing: isValidating && !!data, reload };
 }
+
+/** Every dashboard view (any outlet, any period) starts with this, so one match reloads them all. */
+export const isDashboardKey = (key: unknown) => typeof key === 'string' && key.startsWith(ADMIN_DASHBOARD_KEY);
 
 /**
  * One page of the customer list. While the next page or a new search loads, the previous rows stay (`refreshing` is true) so the table
@@ -76,7 +90,7 @@ export function useAdminBranches(enabled = true) {
 export function useRefreshCustomers() {
   const { mutate } = useSWRConfig();
   return useCallback(
-    () => Promise.all([mutate((key) => typeof key === 'string' && key.startsWith(ADMIN_CUSTOMERS_PATH)), mutate(ADMIN_DASHBOARD_KEY)]),
+    () => Promise.all([mutate((key) => typeof key === 'string' && key.startsWith(ADMIN_CUSTOMERS_PATH)), mutate(isDashboardKey)]),
     [mutate],
   );
 }

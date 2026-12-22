@@ -4,14 +4,10 @@
  * more stamps fit today). Every rule carries its number from the business rules catalogue (section 12).
  */
 
-/** A cashier can undo only straight after adding the stamps (BR-04). "Straight after" is ten minutes. */
+/** A cashier can undo only straight after adding the stamps (BR-04). "Straight after" is ten minutes unless the owner sets another window. */
 export const UNDO_WINDOW_MS = 10 * 60_000;
 
-/** A reward voucher from a full card is valid for 30 days from issue (BR-08). */
-export const CARD_VOUCHER_DAYS = 30;
-
-/** A member is "active" with a visit in the last 30 days, and "lapsed" (Not seen in 30 days) without one (section 15). */
-export const ACTIVE_WINDOW_DAYS = 30;
+// How long a card reward lasts and when a customer counts as inactive are the owner's settings (lib/domain/settings.ts).
 
 export type StampMath = { stamps: number; completed: number };
 
@@ -60,12 +56,14 @@ export function checkUndo(input: {
   cardStamps: number;
   actor: { id: string; role: 'CASHIER' | 'MANAGER' | 'OWNER' };
   now: Date;
+  /** The undo window (the owner's setting); ten minutes unless given. */
+  windowMs?: number;
 }): { ok: true } | { ok: false; reason: UndoRefusal } {
   const { entry, actor, now } = input;
   if (entry.source !== 'PURCHASE' || entry.count <= 0) return { ok: false, reason: 'NOT_A_PURCHASE' };
   if (input.alreadyUndone) return { ok: false, reason: 'ALREADY_UNDONE' };
   if (entry.completedCards > 0) return { ok: false, reason: 'COMPLETED_CARD' };
-  if (now.getTime() - entry.createdAt.getTime() > UNDO_WINDOW_MS) return { ok: false, reason: 'TOO_LATE' };
+  if (now.getTime() - entry.createdAt.getTime() > (input.windowMs ?? UNDO_WINDOW_MS)) return { ok: false, reason: 'TOO_LATE' };
   if (!input.isLatest) return { ok: false, reason: 'NOT_LATEST' };
   if (actor.role === 'CASHIER' && entry.staffId !== actor.id) return { ok: false, reason: 'NOT_YOURS' };
   if (input.cardStamps < entry.count) return { ok: false, reason: 'CARD_CHANGED' };

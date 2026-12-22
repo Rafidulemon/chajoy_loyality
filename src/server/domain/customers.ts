@@ -11,6 +11,7 @@ import { toCustomerRowDto, type CustomerWithCard } from './dto';
 import { getProgramLocked } from './program';
 import { touchVisit, writeStamps } from './ledger';
 import { writeAudit, type RequestContext } from './audit';
+import { readSettings } from './settings';
 
 export type NewCustomer = {
   /** E.164, already normalised. */
@@ -95,7 +96,8 @@ export async function toRows(tx: Tx, customers: CustomerWithCard[], role: StaffR
     _count: { _all: true },
   });
   const readySet = new Set(ready.map((r) => r.customerId));
-  return customers.map((c) => toCustomerRowDto(c, { hasReadyVoucher: readySet.has(c.id), role, now }));
+  const { inactiveAfterDays } = await readSettings(tx);
+  return customers.map((c) => toCustomerRowDto(c, { hasReadyVoucher: readySet.has(c.id), role, now, inactiveDays: inactiveAfterDays }));
 }
 
 /**

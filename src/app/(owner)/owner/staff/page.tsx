@@ -92,6 +92,10 @@ export default function StaffPage() {
   const { branches, loading: branchesLoading } = useBranches();
 
   const [adding, setAdding] = useState(false);
+  // The dashboard's "Add staff" shortcut links here with ?add=1.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('add')) setAdding(true);
+  }, []);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [role, setRole] = useState<'cashier' | 'manager'>('cashier');

@@ -28,6 +28,8 @@ function detailsOf(action: string, beforeJson: unknown, afterJson: unknown): Fla
       const changed = PROGRAM_FIELDS.filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
       return { fields: changed.join(','), completedCards: num(after.completedCards) };
     }
+    case 'settings.update':
+      return { fields: Object.keys(after).join(',') };
     case 'sms.balance':
       return { balance: num(after.balance), was: num(before.balance) };
     case 'sms.create':

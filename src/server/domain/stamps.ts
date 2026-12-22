@@ -7,6 +7,7 @@ import { dhakaDayEnd, dhakaDayStart } from '@/lib/domain/time';
 import type { Card, Program, StampEntry, Voucher } from '@/generated/prisma/client';
 import { writeAudit, type RequestContext } from './audit';
 import { writeStamps } from './ledger';
+import { readSettings } from './settings';
 import { getProgramLocked } from './program';
 
 /** The staff member doing the work and the outlet they are doing it at. */
@@ -138,6 +139,7 @@ export async function undoStamps(input: { entryId: string; actor: StaffActor; at
     const entry = await tx.stampEntry.findUniqueOrThrow({ where: { id: input.entryId }, include: { reversedBy: { select: { id: true } } } });
     const latest = await tx.stampEntry.findFirst({ where: { customerId: entry.customerId }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { id: true } });
     const card = await tx.card.findUniqueOrThrow({ where: { customerId: entry.customerId } });
+    const { undoMinutes } = await readSettings(tx);
 
     const verdict = checkUndo({
       entry,
@@ -146,6 +148,7 @@ export async function undoStamps(input: { entryId: string; actor: StaffActor; at
       cardStamps: card.stamps,
       actor: input.actor,
       now: at,
+      windowMs: undoMinutes * 60_000,
     });
     if (!verdict.ok) throw fail.unprocessable('UNDO_NOT_ALLOWED', UNDO_MESSAGES[verdict.reason], { reason: verdict.reason });
 

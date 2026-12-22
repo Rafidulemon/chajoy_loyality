@@ -37,7 +37,6 @@ Everything secret lives in `.env.local` (git-ignored). The server checks it on f
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Web push (notifications on customers' phones). All three or none: make a pair with `npm run push:keys` and use a real contact for the subject (`mailto:` or `https://`). Without them the push switch is hidden. |
 | `DB_POOL_MAX` | Connections per server instance (default 5). |
 | `NEXT_PUBLIC_APP_NAME` | Shown in the page title. |
-| `NEXT_PUBLIC_HELP_URL`, `NEXT_PUBLIC_PRIVACY_URL`, `NEXT_PUBLIC_TERMS_URL` | ChaJoy's help, privacy and terms pages. Each one adds its link to Profile and sign-in; without them the app names the documents but links nowhere. |
 
 `.env.example` lists them with empty values. Generate secrets with `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`.
 
@@ -62,7 +61,7 @@ Customers sign in at `/login`, staff at `/staff/login`. The code and PIN are in 
 |---|---|---|
 | Customer (mobile-first) | `/login` | Sign-in (phone and code) → Profile setup → My card with a rotating QR → Card details → Rewards (vouchers) → Offers → Outlets → History → Notifications → Profile (language, theme, offer SMS, push notifications) |
 | Cashier | `/cashier/scan` | Scan the member QR (camera, where the browser supports it) or search by number or name, add a new customer, redeem a voucher by code → Add stamps (with undo and the daily limit) or give a reward → Customers → Today |
-| Management (web) | `/owner` | Dashboard → Customers (groups, search, export CSV) → Customer detail (adjust stamps, notes) → Loyalty card setup → Offers → SMS campaigns → Staff → Activity log (counter work and management changes) → Settings (add and edit outlets, counter QR poster) |
+| Management (web) | `/owner` | Dashboard → Customers (groups, search, export CSV) → Customer detail (adjust stamps, notes) → Loyalty card setup → Offers → SMS campaigns → Staff → Outlets (add and edit, map pin, opening hours) → Activity log (counter work and management changes) → Settings (contact and links for customers, reward validity, inactive days, undo window, staff sign-out time, counter QR poster) |
 
 **Try the live link.** The apps are three views of one database, so you can watch them agree:
 
@@ -70,7 +69,8 @@ Customers sign in at `/login`, staff at `/staff/login`. The code and PIN are in 
 - `/owner/offers` plus the customer's `/offers`: publish, edit or pause an offer and the customer's offers bar follows.
 - `/owner/program`: change the card name or colour, the reward items or the rules and every screen redraws. Lowering the stamps per card completes the cards of customers who already have enough (the screen shows how many first), and the cashier screen enforces the daily limit.
 - `/owner/customers/…`: adjusting a customer's stamps by hand (with a reason) changes their card and is recorded in the ledger and the audit log.
-- `/owner/settings`: add an outlet or edit one (names, addresses, map pin from a pasted Google Maps link, opening hours); the customer's Outlets page follows within a minute. The counter QR poster prints from here (`/standee?size=a5|a4`).
+- `/owner/settings`: contact number, Facebook, help, privacy and terms links (shown in the customer app's Profile and on sign-in), how long a card reward lasts, when a customer counts as inactive, the cashier's undo window and when idle staff are signed out. Saved in the `Setting` table (key `app`), with defaults until the owner saves; every change is in the activity log.
+- `/owner/outlets`: add an outlet or edit one (names, addresses, map pin from a pasted Google Maps link, opening hours); the customer's Outlets page follows within a minute. The counter QR poster prints from here (`/standee?size=a5|a4`).
 - `/owner/activity`: every stamp, undo, reward and new customer at the counter, and every change made in management, by day. The owner can narrow it to one outlet or one staff member; a manager sees their own outlets and their own changes.
 
 Every screen supports **বাংলা / English** and **light / dark** (top-right switches). Both choices are saved in cookies, so they stay the same on every page and render on the server without flicker. All layouts work from 360px phones to large desktops.
@@ -106,9 +106,11 @@ Browser ──► src/app/api/**/route.ts ──► src/server/domain/*  ──�
 - **Roles** follow the permission matrix in `src/lib/domain/permissions.ts`, enforced on every request (the apps only use it to hide what a person cannot use). Cashiers see masked phone numbers.
 - Logs are one JSON line each, with phone numbers masked and no PINs, codes or tokens. The development console SMS provider prints message text (codes included) on purpose, and is refused in production.
 
-### Real-time
+### Refreshing
 
-The customer's card refreshes within seconds of a stamp: the app asks `/api/me/version` (a tiny request, a few indexed queries) every two seconds while the screen is visible and reloads the wallet when it changes, then plays the stamp animation from the difference. This works on any host, including serverless, without keeping connections open. It is plenty for a pilot; with many thousands of phones open at once, replace it with a push channel (server-sent events or a managed realtime service) behind the same wallet loader.
+No screen reloads on a timer, or when the tab gets focus or the network comes back. Each loads when it opens, after the person's own changes, and from a **Refresh** button: in the customer app's header (it reloads the wallet, notifications, history, outlets and program), on the management dashboard and on the activity log. Closing the member QR also reloads the customer's card, so a stamp just given at the counter is pressed onto the card then, with its animation and toast. A customer with push notifications switched on is told about a new stamp straight away.
+
+Two timers remain on purpose: the member QR changes every minute (an old code stops working after 90 seconds), and the cashier app's Today screen and its list of today's customers reload themselves (every 15 and 30 seconds).
 
 ### Push notifications
 
@@ -126,7 +128,7 @@ A customer can turn on notifications for a browser or phone on the Profile scree
 |---|---|
 | Public | `GET /api/health`, `/api/program`, `/api/branches` |
 | Sign-in | `POST /api/auth/otp/request`, `/api/auth/otp/verify` (customers); `/api/auth/staff/login`, `/api/auth/staff/otp` (staff); `GET /api/auth/session`; `POST /api/auth/logout` |
-| Customer | `/api/me`, `/api/me/wallet`, `/api/me/version`, `/api/me/qr`, `/api/me/history`, `/api/me/notifications`, `/api/me/offers/[id]/claim`, `/api/me/delete`; push: `/api/me/push` (GET status, PUT subscribe), `/api/me/push/unsubscribe`, `/api/me/push/test` |
+| Customer | `/api/me`, `/api/me/wallet`, `/api/me/qr`, `/api/me/history`, `/api/me/notifications`, `/api/me/offers/[id]/claim`, `/api/me/delete`; push: `/api/me/push` (GET status, PUT subscribe), `/api/me/push/unsubscribe`, `/api/me/push/test` |
 | Cashier | `/api/cashier/me`, `/scan`, `/customers` (search, add), `/customers/[id]`, `/stamps`, `/stamps/[id]/undo`, `/vouchers/lookup`, `/vouchers/[id]/redeem`, `/today`; `POST /api/staff/pin` (change own PIN) |
 | Management | `/api/admin/dashboard`, `/customers` (+ `[id]`, `activity`, `adjust`, `note`, `export`), `/program` (+ `impact`), `/offers` (+ `[id]`, `status`), `/staff` (+ `[id]`, `reset-pin`), `/sms` (+ `campaigns`, `send`), `/branches` (+ `[id]`) |
 | Scheduler | `GET/POST /api/cron/sms` every few minutes, `GET/POST /api/cron/cleanup` daily (both need `CRON_SECRET`) |

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Bell, CreditCard, Gift, MapPin, Tag, User } from 'lucide-react';
+import { Bell, CreditCard, Gift, MapPin, RefreshCw, Tag, User } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { BrandLogo } from './brand';
 import { PenguinLoader } from './penguin-loader';
@@ -26,7 +26,13 @@ const NAV = [
 export function CustomerShell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const { tx, n } = useI18n();
-  const { ready, me, readyVouchers, unclaimed } = useWallet();
+  const { ready, me, readyVouchers, unclaimed, refresh } = useWallet();
+  // The app never checks for news on its own, so this is how a customer gets a new stamp, offer or notification.
+  const [refreshing, setRefreshing] = useState(false);
+  const reload = () => {
+    setRefreshing(true);
+    void refresh().finally(() => setRefreshing(false));
+  };
   const { unread } = useNotifications();
   // A phone shared between people: notifications someone else turned on for this browser must not show this person's stamps.
   useEffect(() => {
@@ -64,6 +70,16 @@ export function CustomerShell({ children }: { children: ReactNode }) {
             <div className="hidden md:flex">
               <Toggles />
             </div>
+            <button
+              type="button"
+              onClick={reload}
+              disabled={refreshing || !ready}
+              aria-label={refreshing ? tx('রিফ্রেশ হচ্ছে…', 'Refreshing…') : tx('রিফ্রেশ', 'Refresh')}
+              title={tx('রিফ্রেশ', 'Refresh')}
+              className="flex size-11 items-center justify-center rounded-full border border-line bg-surface hover:bg-surface2 disabled:cursor-wait"
+            >
+              <RefreshCw size={20} aria-hidden="true" className={cn(refreshing && 'animate-spin')} />
+            </button>
             <Link href="/notifications" aria-label={tx('নোটিফিকেশন', 'Notifications')} className="relative flex size-11 items-center justify-center rounded-full border border-line bg-surface hover:bg-surface2">
               <Bell size={20} aria-hidden="true" />
               {unread > 0 && <span aria-label={tx(`${n(unread)}টি নতুন`, `${unread} new`)} className="absolute right-2.5 top-2.5 size-2.5 rounded-full border-2 border-surface bg-rose" />}

@@ -4,14 +4,16 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { ScanLine, Store, Smartphone } from 'lucide-react';
 import { BrandLogo } from '@/components/brand';
+import { useDemo } from '@/components/providers';
 import { Toggles } from '@/components/toggles';
 import { useI18n } from '@/lib/i18n';
 
 export default function Home() {
   const { tx } = useI18n();
+  const demo = useDemo();
   // The three-app chooser is for development and demos. Customers who open the site address go straight to their card
   // (sign-in sends them on); staff use /staff/login.
-  if (process.env.NODE_ENV === 'production') redirect('/login');
+  if (process.env.NODE_ENV === 'production' && !demo) redirect('/login');
   const apps = [
     { href: '/login', Icon: Smartphone, color: '#97C334', fg: '#171717', title: tx('গ্রাহক অ্যাপ', 'Customer app'), body: tx('কার্ড দেখা, QR দেখিয়ে স্ট্যাম্প নেওয়া, রিওয়ার্ড', 'See cards, show QR for stamps, claim rewards') },
     { href: '/cashier/scan', Icon: ScanLine, color: '#F5D900', fg: '#171717', title: tx('ক্যাশিয়ার', 'Cashier'), body: tx('গ্রাহকের QR স্ক্যান করে স্ট্যাম্প ও রিওয়ার্ড দেওয়া', 'Scan customer QR codes, give stamps and rewards') },

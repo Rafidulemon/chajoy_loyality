@@ -26,6 +26,12 @@ const schema = z
     DEV_OTP_CODE: z.string().regex(/^\d{6}$/, 'DEV_OTP_CODE must be exactly 6 digits').optional(),
     /** "console" prints messages on the server, so it never reaches a real phone. A gateway adapter comes with the contract. */
     SMS_PROVIDER: z.enum(['console']).default('console'),
+    /**
+     * "on" makes a deployed copy a demo: it may run with OTP_MODE=fixed and the console SMS provider, which production
+     * otherwise refuses, and every page says "Demo". Anyone who knows DEV_OTP_CODE can then open any customer's account
+     * by phone number (staff still need their PIN), so only ever with demo data, never with real customers.
+     */
+    DEMO_MODE: unsetIfEmpty(z.enum(['on'], { message: 'DEMO_MODE must be "on" or left out' })),
     /** Lets the scheduler (Vercel Cron) call /api/cron/*. Without it those routes are off. */
     CRON_SECRET: z.string().min(24, 'CRON_SECRET must be at least 24 characters').optional(),
     /** Web push (notifications on customers' phones). All three or none: with none, the feature is switched off. */
@@ -36,22 +42,27 @@ const schema = z
   })
   .superRefine((v, ctx) => {
     const production = v.NODE_ENV === 'production';
+    const demo = v.DEMO_MODE === 'on';
     const vapid = [v.VAPID_PUBLIC_KEY, v.VAPID_PRIVATE_KEY, v.VAPID_SUBJECT];
     if (vapid.some(Boolean) && !vapid.every(Boolean)) {
       for (const [name, value] of [['VAPID_PUBLIC_KEY', v.VAPID_PUBLIC_KEY], ['VAPID_PRIVATE_KEY', v.VAPID_PRIVATE_KEY], ['VAPID_SUBJECT', v.VAPID_SUBJECT]] as const) {
         if (!value) ctx.addIssue({ code: 'custom', path: [name], message: `${name} is required when any other VAPID setting is set (web push needs all three)` });
       }
     }
-    if (v.OTP_MODE === 'fixed' && production) {
-      ctx.addIssue({ code: 'custom', path: ['OTP_MODE'], message: 'OTP_MODE=fixed is for development only and is refused in production' });
+    if (v.OTP_MODE === 'fixed' && production && !demo) {
+      ctx.addIssue({ code: 'custom', path: ['OTP_MODE'], message: 'OTP_MODE=fixed is for development only and is refused in production (unless DEMO_MODE=on)' });
+    }
+    if (demo && production && v.OTP_MODE !== 'fixed') {
+      // With random codes and no gateway, the codes would only be written to the server log.
+      ctx.addIssue({ code: 'custom', path: ['OTP_MODE'], message: 'A demo deployment (DEMO_MODE=on) needs OTP_MODE=fixed and a DEV_OTP_CODE' });
     }
     if (v.OTP_MODE === 'fixed' && !v.DEV_OTP_CODE) {
       ctx.addIssue({ code: 'custom', path: ['DEV_OTP_CODE'], message: 'DEV_OTP_CODE is required when OTP_MODE=fixed' });
     }
-    if (production && v.DEV_OTP_CODE) {
+    if (production && v.DEV_OTP_CODE && !demo) {
       ctx.addIssue({ code: 'custom', path: ['DEV_OTP_CODE'], message: 'DEV_OTP_CODE must not be set in production' });
     }
-    if (production && v.SMS_PROVIDER === 'console') {
+    if (production && v.SMS_PROVIDER === 'console' && !demo) {
       ctx.addIssue({ code: 'custom', path: ['SMS_PROVIDER'], message: 'The console SMS provider cannot be used in production: connect an SMS gateway first' });
     }
   });

@@ -29,9 +29,10 @@ Everything secret lives in `.env.local` (git-ignored). The server checks it on f
 | `DATABASE_URL_UNPOOLED` | Direct connection string, used by migrations (`prisma.config.ts`) and by the database tests. |
 | `AUTH_SECRET` | 32+ random characters. Keys the code, PIN, QR and IP hashes. Changing it makes every existing staff PIN stop working (each one needs a reset), so treat it like a password and never change it casually. |
 | `APP_ORIGIN` | The public origin, for the cross-site request check. Defaults to the origin of each request. |
-| `OTP_MODE` | `sms`: a random code is sent by SMS. `fixed`: everyone uses `DEV_OTP_CODE`. **Development only**, refused in production. |
+| `OTP_MODE` | `sms`: a random code is sent by SMS. `fixed`: everyone uses `DEV_OTP_CODE`. **Development only**, refused in production unless `DEMO_MODE=on`. |
 | `DEV_OTP_CODE` | The 6-digit code accepted in `fixed` mode. |
-| `SMS_PROVIDER` | `console` prints messages on the server instead of sending them. The only provider so far, and refused in production (see Before going live). |
+| `SMS_PROVIDER` | `console` prints messages on the server instead of sending them. The only provider so far, and refused in production unless `DEMO_MODE=on` (see Before going live). |
+| `DEMO_MODE` | `on` marks a deployed copy as a **demo** (see "A demo deployment" below). Leave it out everywhere else. |
 | `SEED_STAFF_PIN` | The 6-digit PIN the seed gives every demo staff account. |
 | `CRON_SECRET` | Lets the scheduler call `/api/cron/sms` and `/api/cron/cleanup`. Without it those routes are off. |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Web push (notifications on customers' phones). All three or none: make a pair with `npm run push:keys` and use a real contact for the subject (`mailto:` or `https://`). Without them the push switch is hidden. |
@@ -39,6 +40,19 @@ Everything secret lives in `.env.local` (git-ignored). The server checks it on f
 | `NEXT_PUBLIC_APP_NAME` | Shown in the page title. |
 
 `.env.example` lists them with empty values. Generate secrets with `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`.
+
+### A demo deployment
+
+Until an SMS gateway is connected, a deployed copy (Vercel counts every deployment as production) refuses to start: there is no way to send sign-in codes. To show the app to people anyway, mark the deployment as a demo. In the host's environment variables set:
+
+| Variable | Value |
+|---|---|
+| `DEMO_MODE` | `on` |
+| `OTP_MODE` | `fixed` |
+| `DEV_OTP_CODE` | A 6-digit code of your own, shared only with the people trying the demo |
+| `DATABASE_URL`, `AUTH_SECRET` | As in Configuration (`APP_ORIGIN` too, set to the site's https address) |
+
+Then redeploy. Every page shows a "Demo version" strip, the sign-in screens say no SMS was sent, and `/` opens the three-app chooser. **Anyone who knows the code can open any customer's account with just a phone number** (staff still need their PIN as well), so a demo must only ever hold demo data: point it at a demo database, never at one with real customers. The database needs the migrations (`npm run db:deploy`) and, for the demo accounts below, the seed run from a development machine against it (`npm run db:seed`; the seed adds demo people only outside production). Remove `DEMO_MODE`, `OTP_MODE` and `DEV_OTP_CODE` before real customers sign up. To try a production build of the demo locally, use the `chajoy-prod-demo` entry in `.claude/launch.json` after `npm run build`.
 
 ### Demo accounts (development)
 
@@ -194,7 +208,7 @@ npm run push:keys             # make a VAPID key pair for web push
 
 ## Before going live
 
-1. **Connect an SMS gateway.** Sign-in codes and campaigns go through one interface (`SmsProvider` in `src/server/sms.ts`); write one adapter for the contracted gateway (Alpha SMS, SSL Wireless or BulkSMSBD). Until then production refuses `SMS_PROVIDER=console`, and `OTP_MODE=fixed` and `DEV_OTP_CODE` are refused in production on purpose.
+1. **Connect an SMS gateway.** Sign-in codes and campaigns go through one interface (`SmsProvider` in `src/server/sms.ts`); write one adapter for the contracted gateway (Alpha SMS, SSL Wireless or BulkSMSBD). Until then production refuses `SMS_PROVIDER=console`, and `OTP_MODE=fixed` and `DEV_OTP_CODE` are refused in production on purpose. The only exception is a deployment marked `DEMO_MODE=on` (see A demo deployment); take that off before going live.
 2. **Create the first owner:** `npm run db:create-owner -- --phone … --name …`. The demo seed makes no accounts in production. The PIN is printed once; the owner should change it.
 3. **Set the secrets** in the host's environment: `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `AUTH_SECRET`, `APP_ORIGIN` (the HTTPS origin; the production cookies are `Secure`), `CRON_SECRET`, and, for push notifications, a new `npm run push:keys` pair with a real `VAPID_SUBJECT` (not the development keys). Push needs HTTPS.
 4. **Schedule `/api/cron/sms`** every few minutes with `Authorization: Bearer <CRON_SECRET>`, from any scheduler (Vercel Cron on a plan that allows minute-level schedules, GitHub Actions, cron-job.org), so scheduled campaigns go out and half-sent ones finish. Schedule `/api/cron/cleanup` once a day too: it deletes one-time codes a day after they expire and sessions 30 days after they expire or are signed out.

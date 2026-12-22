@@ -4,15 +4,43 @@
     {
       "name": "chajoy-dev",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
       "port": 3000
     },
     {
       "name": "chajoy-dev-3001",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev", "--", "-p", "3001"],
-      "env": { "APP_ORIGIN": "http://localhost:3001" },
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "--",
+        "-p",
+        "3001"
+      ],
+      "env": {
+        "APP_ORIGIN": "http://localhost:3001"
+      },
       "port": 3001,
+      "autoPort": false
+    },
+    {
+      "name": "chajoy-prod-demo",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "start",
+        "--",
+        "-p",
+        "3002"
+      ],
+      "env": {
+        "DEMO_MODE": "on",
+        "APP_ORIGIN": "http://localhost:3002"
+      },
+      "port": 3002,
       "autoPort": false
     }
   ]

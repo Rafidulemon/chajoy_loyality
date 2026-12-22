@@ -128,6 +128,23 @@ describe('environment check', () => {
     expect(() => env()).toThrow(/console SMS provider cannot be used in production/);
   });
 
+  it('lets a deployment marked as a demo run with the fixed code and no SMS gateway', () => {
+    set({ NODE_ENV: 'production', DEMO_MODE: 'on' });
+    expect(env()).toMatchObject({ OTP_MODE: 'fixed', SMS_PROVIDER: 'console', DEMO_MODE: 'on' });
+  });
+
+  it('refuses random codes on a demo, since they would only be written to the server log', () => {
+    set({ NODE_ENV: 'production', DEMO_MODE: 'on', OTP_MODE: 'sms', DEV_OTP_CODE: undefined });
+    expect(() => env()).toThrow(/needs OTP_MODE=fixed/);
+  });
+
+  it('takes only "on" for DEMO_MODE, and an empty value means off', () => {
+    set({ NODE_ENV: 'production', DEMO_MODE: 'yes' });
+    expect(() => env()).toThrow(/DEMO_MODE must be "on"/);
+    set({ NODE_ENV: 'production', DEMO_MODE: '' });
+    expect(() => env()).toThrow(/OTP_MODE=fixed is for development only/);
+  });
+
   it('needs a code when the OTP is fixed', () => {
     set({ DEV_OTP_CODE: undefined });
     expect(() => env()).toThrow(/DEV_OTP_CODE is required/);

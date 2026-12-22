@@ -10,6 +10,7 @@ import { errorText, retryAfter } from '@/lib/api/messages';
 import { usePublicSettings } from '@/lib/api/settings';
 import { safeNext, useSession } from '@/lib/api/session';
 import { normalizePhone } from '@/lib/domain/phone';
+import { useDemo } from '@/components/providers';
 import { useI18n, type Text } from '@/lib/i18n';
 import { cn } from '@/lib/cn';
 
@@ -49,6 +50,7 @@ type Challenge = { challengeId: string; resendAt: number; mode: 'sms' | 'fixed' 
 
 function LoginForm() {
   const { tx, l, n } = useI18n();
+  const demo = useDemo();
   const router = useRouter();
   const next = useSearchParams().get('next');
   const { customer, loading } = useSession();
@@ -185,7 +187,11 @@ function LoginForm() {
               <p className="mt-2 text-muted">{tx(`+880 ${n(phone)} নম্বরে পাঠানো ৬ সংখ্যার কোড`, `Sent to +880 ${phone}`)}</p>
             </div>
             {challenge?.mode === 'fixed' && (
-              <Notice tone="warn">{tx('ডেভেলপমেন্ট মোড: কোনো SMS যায়নি। .env.local ফাইলের DEV_OTP_CODE কোডটি লিখুন।', 'Development mode: no SMS was sent. Enter the DEV_OTP_CODE from your .env.local file.')}</Notice>
+              <Notice tone="warn">
+                {demo
+                  ? tx('ডেমো: কোনো SMS যায়নি। আপনাকে দেওয়া ডেমো কোডটি লিখুন।', 'Demo: no SMS was sent. Enter the demo code you were given.')
+                  : tx('ডেভেলপমেন্ট মোড: কোনো SMS যায়নি। .env.local ফাইলের DEV_OTP_CODE কোডটি লিখুন।', 'Development mode: no SMS was sent. Enter the DEV_OTP_CODE from your .env.local file.')}
+              </Notice>
             )}
             <fieldset>
               <legend className="sr-only">{tx('OTP কোড', 'One-time code')}</legend>

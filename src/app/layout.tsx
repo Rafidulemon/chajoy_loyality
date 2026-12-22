@@ -1,7 +1,9 @@
 import type { Metadata, Viewport } from 'next';
 import { cookies } from 'next/headers';
 import { Baloo_Da_2, Hind_Siliguri } from 'next/font/google';
+import { DemoRibbon } from '@/components/demo-ribbon';
 import { Providers } from '@/components/providers';
+import { isDemo } from '@/server/demo';
 import './globals.css';
 
 const baloo = Baloo_Da_2({ subsets: ['bengali', 'latin'], weight: ['600', '700', '800'], variable: '--font-baloo', display: 'swap' });
@@ -26,11 +28,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const store = await cookies();
   const lang = store.get('chajoy-lang')?.value === 'bn' ? 'bn' : 'en';
   const theme = store.get('chajoy-theme')?.value === 'dark' ? 'dark' : 'light';
+  const demo = isDemo();
 
   return (
     <html lang={lang} className={`${theme === 'dark' ? 'dark ' : ''}${baloo.variable} ${hind.variable}`}>
       <body>
-        <Providers lang={lang} theme={theme}>
+        <Providers lang={lang} theme={theme} demo={demo}>
+          {demo && <DemoRibbon />}
           {children}
         </Providers>
       </body>

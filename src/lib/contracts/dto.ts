@@ -90,8 +90,8 @@ export type VoucherDto = {
   title: TextPair;
   /** Where it came from, as text ("Card completed", "Offer: Free topping"). */
   source: TextPair;
-  /** From a full card, or from a claimed offer. */
-  origin: 'card' | 'offer';
+  /** From a full card, a claimed offer, or bought with game coins. */
+  origin: 'card' | 'offer' | 'game';
   issuedAt: Iso;
   expiresAt: Iso;
   redeemedAt: Iso | null;

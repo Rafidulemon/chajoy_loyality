@@ -5,6 +5,7 @@
 import { z } from 'zod';
 import { normalizePhone } from '@/lib/domain/phone';
 import { isAllowedPushEndpoint } from '@/lib/domain/push';
+import { GAME_LIMITS } from '@/lib/domain/game';
 import { SETTING_LIMITS } from '@/lib/domain/settings';
 
 const phone = z
@@ -252,6 +253,50 @@ export const settingsSave = z.object({
 });
 
 /** The SMS balance as the gateway account shows it. */
+// --- Penguin Run (the game) and its ads ---
+
+export const runFinish = z.object({
+  /** Coins picked up on the road, as the app counted them. The server caps what it credits. */
+  coins: z.number().int().min(0).max(100_000),
+  /** Outlets run past. */
+  missed: z.number().int().min(0).max(1_000),
+  /** Metres run. */
+  distance: z.number().int().min(0).max(10_000_000),
+});
+
+/** A picture for an ad, made small in the browser: a data URL of a WebP, PNG or JPEG. Size is checked on the server. */
+const adImage = z.string().max(600_000).regex(/^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+$/, 'Use a WebP, PNG or JPEG picture');
+
+export const adSave = z.object({
+  /** The headline: names the ad in management and sits under the poster. */
+  title: text(60),
+  /** An optional line under the headline (empty in both languages for none). */
+  body: z.object({ bn: z.string().trim().max(200), en: z.string().trim().max(200) }),
+  bg: hex,
+  fg: hex,
+  durationSec: z.number().int().min(3).max(60),
+  active: z.boolean(),
+  /** Days the ad runs from now; null runs until paused or deleted. */
+  runDays: z.number().int().min(1).max(365).nullable(),
+  /** A new picture, null to remove it, or left out to keep the current one. */
+  image: adImage.nullable().optional(),
+});
+
+const gameLimited = (key: keyof typeof GAME_LIMITS) => z.number().int().min(GAME_LIMITS[key].min).max(GAME_LIMITS[key].max);
+
+export const gameSettingsSave = z
+  .object({
+    enabled: z.boolean(),
+    coinTarget: gameLimited('coinTarget'),
+    adBonus: gameLimited('adBonus'),
+    missPenalty: gameLimited('missPenalty'),
+    dailyCoinCap: gameLimited('dailyCoinCap'),
+    rewardBn: z.string().trim().max(80),
+    rewardEn: z.string().trim().max(80),
+    rewardValidDays: gameLimited('rewardValidDays'),
+  })
+  .refine((v) => (v.rewardBn === '') === (v.rewardEn === ''), { path: ['rewardEn'], message: 'Write the reward in both languages, or leave both empty' });
+
 export const smsBalanceSet = z.object({ balance: z.number().int().min(0).max(10_000_000) });
 
 /** The dashboard: one outlet (or all the viewer may see) over the last 7, 30 or 90 days. */
@@ -281,6 +326,8 @@ export const smsCampaignCreate = z.object({
 export type AdminCustomersQuery = z.infer<typeof adminCustomersQuery>;
 export type ProgramSave = z.infer<typeof programSave>;
 export type OfferSave = z.infer<typeof offerSave>;
+export type AdSave = z.infer<typeof adSave>;
+export type GameSettingsSave = z.infer<typeof gameSettingsSave>;
 export type StaffCreate = z.infer<typeof staffCreate>;
 export type StaffUpdate = z.infer<typeof staffUpdate>;
 export type SmsCampaignCreate = z.infer<typeof smsCampaignCreate>;

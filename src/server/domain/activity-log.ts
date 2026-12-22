@@ -29,6 +29,7 @@ function detailsOf(action: string, beforeJson: unknown, afterJson: unknown): Fla
       return { fields: changed.join(','), completedCards: num(after.completedCards) };
     }
     case 'settings.update':
+    case 'game.update':
       return { fields: Object.keys(after).join(',') };
     case 'sms.balance':
       return { balance: num(after.balance), was: num(before.balance) };
@@ -68,6 +69,8 @@ async function changeItems(tx: Tx, input: { branchIds: string[] | null; selfId: 
   const branches = branchIdsUsed.length ? await tx.branch.findMany({ where: { id: { in: branchIdsUsed } }, select: { id: true, nameBn: true, nameEn: true } }) : [];
   const offerIds = ids('Offer');
   const offers = offerIds.length ? await tx.offer.findMany({ where: { id: { in: offerIds } }, select: { id: true, titleBn: true, titleEn: true } }) : [];
+  const adIds = ids('Ad');
+  const ads = adIds.length ? await tx.ad.findMany({ where: { id: { in: adIds } }, select: { id: true, titleBn: true, titleEn: true } }) : [];
   const campaignIds = ids('SmsCampaign');
   const campaigns = campaignIds.length ? await tx.smsCampaign.findMany({ where: { id: { in: campaignIds } }, select: { id: true, name: true } }) : [];
 
@@ -75,6 +78,7 @@ async function changeItems(tx: Tx, input: { branchIds: string[] | null; selfId: 
   const customerOf = new Map(customers.map((c) => [c.id, c]));
   const branchOf = new Map(branches.map((b) => [b.id, pair(b.nameBn, b.nameEn)]));
   const offerOf = new Map(offers.map((o) => [o.id, pair(o.titleBn, o.titleEn)]));
+  const adOf = new Map(ads.map((a) => [a.id, pair(a.titleBn, a.titleEn)]));
   const campaignOf = new Map(campaigns.map((c) => [c.id, c.name]));
   const role = (r: string | undefined) => (r ? (r.toLowerCase() as StaffRoleDto) : null);
 
@@ -93,7 +97,8 @@ async function changeItems(tx: Tx, input: { branchIds: string[] | null; selfId: 
         const fromLog = obj(obj(r.after).title).en ? obj(r.after).title : obj(r.before).title;
         const t = obj(fromLog);
         target.title = offerOf.get(r.entityId) ?? (typeof t.en === 'string' && typeof t.bn === 'string' ? pair(t.bn, t.en) : null);
-      } else if (r.entityType === 'SmsCampaign') target.name = campaignOf.get(r.entityId) ?? null;
+      } else if (r.entityType === 'Ad') target.title = adOf.get(r.entityId) ?? null;
+      else if (r.entityType === 'SmsCampaign') target.name = campaignOf.get(r.entityId) ?? null;
     }
     return {
       source: 'change' as const,

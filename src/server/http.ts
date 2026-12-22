@@ -31,6 +31,8 @@ type Spec<B, Q, P> = {
   params?: ZodType<P>;
   /** Cache-Control for a successful GET. Default is private and not cached, because almost everything here is personal. */
   cache?: string;
+  /** The largest body this route takes, in bytes. Default 64 KB; raise it only for a route that carries a picture. */
+  maxBody?: number;
 };
 
 export type RouteBase<B, Q, P> = { req: Request; requestId: string; ipHash: string | null; userAgent: string | null; body: B; query: Q; params: P };
@@ -67,11 +69,11 @@ function clientIp(req: Request): string | null {
   return forwarded || req.headers.get('x-real-ip') || null;
 }
 
-async function readBody<B>(req: Request, schema: ZodType<B>): Promise<B> {
+async function readBody<B>(req: Request, schema: ZodType<B>, max = MAX_BODY_BYTES): Promise<B> {
   const length = Number(req.headers.get('content-length') ?? 0);
-  if (length > MAX_BODY_BYTES) throw new AppError('BAD_REQUEST', 413, 'The request is too large');
+  if (length > max) throw new AppError('BAD_REQUEST', 413, 'The request is too large');
   const text = await req.text();
-  if (text.length > MAX_BODY_BYTES) throw new AppError('BAD_REQUEST', 413, 'The request is too large');
+  if (text.length > max) throw new AppError('BAD_REQUEST', 413, 'The request is too large');
   let json: unknown;
   try {
     json = text ? JSON.parse(text) : undefined;
@@ -98,7 +100,7 @@ function build<B, Q, P, X extends object>(spec: Spec<B, Q, P>, resolveAuth: () =
         userAgent: req.headers.get('user-agent'),
         params: (spec.params ? spec.params.parse(await routeCtx.params) : undefined) as P,
         query: (spec.query ? spec.query.parse(Object.fromEntries(new URL(req.url).searchParams)) : undefined) as Q,
-        body: (spec.body ? await readBody(req, spec.body) : undefined) as B,
+        body: (spec.body ? await readBody(req, spec.body, spec.maxBody) : undefined) as B,
       };
       const result = await handler({ ...base, ...auth });
 

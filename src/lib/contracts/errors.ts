@@ -48,6 +48,14 @@ export const ERROR_CODES = [
   // push notifications
   'PUSH_NOT_CONFIGURED',
   'PUSH_NO_DEVICE',
+  // Penguin Run (the game) and its ads
+  'GAME_OFF',
+  'RUN_NOT_OPEN',
+  'AD_NOT_FINISHED',
+  'AD_LIMIT',
+  'NOT_ENOUGH_COINS',
+  'NO_GAME_REWARD',
+  'IMAGE_NOT_ALLOWED',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

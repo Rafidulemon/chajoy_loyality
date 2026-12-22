@@ -135,6 +135,16 @@ const SETTING_FIELD: Record<string, Text> = {
   undoMinutes: t('বাতিলের সময়', 'undo window'),
   staffIdleMinutes: t('স্টাফ লগআউটের সময়', 'staff sign-out time'),
 };
+const GAME_FIELD: Record<string, Text> = {
+  enabled: t('গেম চালু/বন্ধ', 'game on/off'),
+  coinTarget: t('রিওয়ার্ডের কয়েন', 'coins for the reward'),
+  adBonus: t('বিজ্ঞাপনের বোনাস', 'ad bonus'),
+  missPenalty: t('আউটলেট মিসের জরিমানা', 'missed-outlet penalty'),
+  dailyCoinCap: t('দিনের কয়েন সীমা', 'daily coin limit'),
+  rewardBn: t('রিওয়ার্ড', 'reward'),
+  rewardEn: t('রিওয়ার্ড', 'reward'),
+  rewardValidDays: t('রিওয়ার্ডের মেয়াদ', 'reward validity'),
+};
 const SEGMENT: Record<string, Text> = {
   all: t('সব গ্রাহক', 'all customers'),
   active: t('সক্রিয়', 'active'),
@@ -158,6 +168,7 @@ function changeSentence(i: ChangeLogItemDto): ActivitySentence {
   const d = i.details ?? {};
   const outlet = i.target.title ?? i.branch ?? t('একটি আউটলেট', 'an outlet');
   const offer = i.target.title ? join(same('“'), i.target.title, same('”')) : t('একটি অফার', 'an offer');
+  const ad = i.target.title ? join(same('“'), i.target.title, same('”')) : t('একটি বিজ্ঞাপন', 'an ad');
   const person = same(i.target.name ?? '').en ? same(i.target.name!) : t('একজন স্টাফ', 'a staff member');
   const customer = i.target.name
     ? join(same(i.target.name), i.target.memberNo ? same(` (${memberCode(i.target.memberNo)})`) : same(''))
@@ -205,6 +216,18 @@ function changeSentence(i: ChangeLogItemDto): ActivitySentence {
     }
     case 'settings.update':
       return s(join(t('সেটিংস বদলেছেন: ', 'changed settings: '), fieldList(d.fields, SETTING_FIELD)));
+    case 'game.update':
+      return s(join(t('পেঙ্গুইন রান গেম বদলেছেন: ', 'changed the Penguin Run game: '), fieldList(d.fields, GAME_FIELD)));
+    case 'ad.create':
+      return s(join(t('পোস্টার বিজ্ঞাপন যোগ করেছেন: ', 'added poster ad '), ad));
+    case 'ad.update':
+      return s(join(t('পোস্টার বিজ্ঞাপন এডিট করেছেন: ', 'edited poster ad '), ad));
+    case 'ad.pause':
+      return s(join(t('পোস্টার বিজ্ঞাপন বন্ধ রেখেছেন: ', 'paused poster ad '), ad));
+    case 'ad.resume':
+      return s(join(t('পোস্টার বিজ্ঞাপন আবার চালু করেছেন: ', 'resumed poster ad '), ad));
+    case 'ad.delete':
+      return s(join(t('পোস্টার বিজ্ঞাপন মুছেছেন: ', 'deleted poster ad '), ad));
     case 'sms.balance':
       return s(t(`SMS ব্যালান্স ${bnDigits(String(d.balance ?? ''))} করেছেন`, `set the SMS balance to ${d.balance ?? ''}`));
     case 'staff.create':

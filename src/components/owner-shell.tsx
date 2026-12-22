@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
-import { CreditCard, History, LayoutGrid, LogOut, MessageSquare, ScanLine, Settings, ShieldOff, Store, Tag, UserCog, Users, type LucideIcon } from 'lucide-react';
+import { CreditCard, Gamepad2, History, LayoutGrid, LogOut, MessageSquare, ScanLine, Settings, ShieldOff, Store, Tag, UserCog, Users, type LucideIcon } from 'lucide-react';
 import { BrandLogo } from './brand';
 import { ChangePinButton } from './change-pin';
 import { LoadError, Skeleton } from './owner-feedback';
@@ -38,6 +38,7 @@ const NAV: NavItem[] = [
   { href: '/owner/customers', bn: 'গ্রাহক', en: 'Customers', Icon: Users, chip: '#F5D900', show: 'customers.list' },
   { href: '/owner/program', bn: 'লয়্যালটি কার্ড', en: 'Loyalty card', Icon: CreditCard, chip: '#FF8A9A', show: 'dashboard.view' },
   { href: '/owner/offers', bn: 'অফার', en: 'Offers', Icon: Tag, chip: '#97C334', show: 'offers.manage' },
+  { href: '/owner/game', bn: 'গেম ও বিজ্ঞাপন', en: 'Game & ads', Icon: Gamepad2, chip: '#FFD0D6', show: 'ads.manage' },
   // Managers see the outlets and their hours; only the owner adds or edits them (the page hides the controls).
   { href: '/owner/outlets', bn: 'আউটলেট', en: 'Outlets', Icon: Store, chip: '#F5D900', show: 'dashboard.view' },
   { href: '/owner/staff', bn: 'স্টাফ', en: 'Staff', Icon: UserCog, chip: '#8FE3D8', show: 'staff.manage' },

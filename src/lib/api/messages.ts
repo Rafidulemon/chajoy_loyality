@@ -44,6 +44,13 @@ const MESSAGES: Partial<Record<ErrorCode | 'NETWORK', Text>> = {
   NO_RECIPIENTS: t('এই গ্রুপে কেউ অফার SMS পেতে রাজি নেই।', 'Nobody in this group has agreed to receive offer SMS.'),
   PUSH_NOT_CONFIGURED: t('এখনো পুশ নোটিফিকেশন চালু করা হয়নি।', 'Push notifications are not switched on for this app yet.'),
   PUSH_NO_DEVICE: t('এই অ্যাকাউন্টে কোনো ডিভাইসে নোটিফিকেশন চালু নেই। আগে এই ডিভাইসে চালু করুন।', 'No device has notifications on for this account. Turn them on for this device first.'),
+  GAME_OFF: t('গেমটি এখন বন্ধ আছে।', 'The game is switched off right now.'),
+  RUN_NOT_OPEN: t('এই রান শেষ হয়ে গেছে। নতুন করে খেলুন।', 'This run has already ended. Start a new one.'),
+  AD_NOT_FINISHED: t('কয়েন পেতে বিজ্ঞাপনটি শেষ পর্যন্ত দেখুন।', 'Watch the ad to the end to earn the coins.'),
+  AD_LIMIT: t('আজকের বিজ্ঞাপন বোনাস শেষ। কাল আবার পাবেন।', "You've had today's ad bonuses. More tomorrow."),
+  NOT_ENOUGH_COINS: t('রিওয়ার্ড নিতে আরও কয়েন লাগবে।', 'You need more coins for the reward.'),
+  NO_GAME_REWARD: t('এখনো কোনো গেম রিওয়ার্ড ঠিক করা হয়নি।', 'No game reward has been set yet.'),
+  IMAGE_NOT_ALLOWED: t('ছবিটি WebP, PNG বা JPEG হতে হবে, ৪০০ KB-এর কম।', 'The picture must be WebP, PNG or JPEG and under 400 KB.'),
 };
 
 /** The message to show for an error, in both languages. Falls back to a general message for anything unexpected. */

@@ -31,6 +31,10 @@ export const PERMISSIONS = {
   'customers.export': OWNER_ONLY,
   /** Set the SMS balance to what the SMS gateway account holds. */
   'sms.balance': OWNER_ONLY,
+  /** Poster ads shown inside outlets in Penguin Run, the customer app's game. */
+  'ads.manage': MANAGEMENT,
+  /** The game's reward, coin target and rules. */
+  'game.manage': OWNER_ONLY,
 
 } as const satisfies Record<string, readonly StaffRole[]>;
 

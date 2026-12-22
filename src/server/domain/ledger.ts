@@ -173,6 +173,28 @@ export async function issueOfferVoucher(tx: Tx, input: { customerId: string; off
   return voucher;
 }
 
+/** The Penguin Run reward, bought with game coins. Title copied from the game settings now; no choice of item. */
+export async function issueGameVoucher(tx: Tx, input: { customerId: string; title: { bn: string; en: string }; validDays: number; at: Date }): Promise<Voucher> {
+  const voucher = await tx.voucher.create({
+    data: {
+      code: await freshCode(tx),
+      customerId: input.customerId,
+      source: 'GAME',
+      titleBn: input.title.bn,
+      titleEn: input.title.en,
+      sourceBn: 'পেঙ্গুইন রান গেম',
+      sourceEn: 'Penguin Run game',
+      choices: [],
+      issuedAt: input.at,
+      expiresAt: addDays(input.at, input.validDays),
+    },
+  });
+  await tx.notification.create({
+    data: { customerId: input.customerId, kind: 'REWARD_UNLOCKED', params: { voucherId: voucher.id, title: input.title }, createdAt: input.at },
+  });
+  return voucher;
+}
+
 /** A code that no voucher has. A clash among 32^8 possibilities is not realistic, but it is checked rather than assumed. */
 async function freshCode(tx: Tx): Promise<string> {
   for (let attempt = 0; attempt < 5; attempt++) {

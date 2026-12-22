@@ -47,7 +47,7 @@ export function toVoucherDto(v: Voucher, now: Date): VoucherDto {
     code: v.code,
     title: pair(v.titleBn, v.titleEn),
     source: pair(v.sourceBn, v.sourceEn),
-    origin: v.source === 'CARD' ? 'card' : 'offer',
+    origin: v.source === 'CARD' ? 'card' : v.source === 'GAME' ? 'game' : 'offer',
     issuedAt: v.issuedAt.toISOString(),
     expiresAt: v.expiresAt.toISOString(),
     redeemedAt: v.redeemedAt?.toISOString() ?? null,

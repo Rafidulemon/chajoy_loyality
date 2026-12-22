@@ -4,7 +4,7 @@
 //  - Single vendor: there is no shop or tenant table. ChaJoy's outlets are `Branch` rows.
 //  - IDs are UUIDv7 (time ordered). Every timestamp is timestamptz, stored in UTC.
 //  - Money is whole taka (Int). Text shown to customers is kept as Bn / En column pairs.
-//  - `StampEntry` (the stamp ledger) and `AuditLog` are append-only: triggers in the `invariants`
+//  - `StampEntry` (the stamp ledger), `CoinEntry` (the game coin ledger) and `AuditLog` are append-only: triggers in the `invariants`
 //    migration reject UPDATE and DELETE. Corrections are new entries that point at the old one.
 //  - Who changed something in management is recorded once, in AuditLog, not as "updatedBy" / "createdBy"
 //    columns on the rows themselves. Counter work names its staff member on the ledger row.
@@ -55,6 +55,20 @@ enum StampSource {
 enum VoucherSource {
   CARD
   OFFER
+  /// Bought with game coins (Penguin Run).
+  GAME
+}
+
+/// Why a customer's game coin balance moved.
+enum CoinKind {
+  /// Coins picked up on the road in one run, credited when the run ends.
+  RUN
+  /// The bonus for watching an ad to the end inside an outlet.
+  AD
+  /// The penalty for running past an outlet.
+  MISS
+  /// Coins spent on the game reward.
+  CLAIM
 }
 
 enum OfferKind {
@@ -214,6 +228,9 @@ model Customer {
   notifications Notification[]
   pushDevices   PushSubscription[]
   smsMessages   SmsMessage[]
+  gameRuns      GameRun[]
+  coinEntries   CoinEntry[]
+  adViews       AdView[]
 
   @@index([joinedAt(sort: Desc)])
   @@index([joinedBranchId])
@@ -382,6 +399,7 @@ model Voucher {
   redeemedBy     Staff?      @relation("VoucherRedeemer", fields: [redeemedById], references: [id], onDelete: Restrict)
   redeemedBranch Branch?     @relation("VoucherRedeemedAt", fields: [redeemedBranchId], references: [id], onDelete: Restrict)
   claim          OfferClaim?
+  coinEntry      CoinEntry?
 
   @@index([customerId, issuedAt(sort: Desc)])
   @@index([expiresAt])
@@ -609,4 +627,99 @@ model Setting {
   key       String   @id
   value     Json
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Penguin Run (the customer app's mini game) and its ads
+// ---------------------------------------------------------------------------------------------
+
+/// An ad shown inside an outlet in the game. Set up in management; customers earn coins for watching one to the end.
+model Ad {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  titleBn     String
+  titleEn     String
+  bodyBn      String
+  bodyEn      String
+  /// Card colours when there is no picture, and behind the text when there is.
+  bg          String
+  fg          String
+  /// An optional picture, already made small in the browser (WebP, PNG or JPEG, at most 400 KB).
+  image       Bytes?
+  imageType   String?
+  /// How long the customer must watch to earn the bonus.
+  durationSec Int
+  /// Paused ads are not shown.
+  active      Boolean   @default(true)
+  startsAt    DateTime  @default(now()) @db.Timestamptz(3)
+  /// Null means it runs until paused or deleted.
+  endsAt      DateTime? @db.Timestamptz(3)
+  deletedAt   DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+
+  views AdView[]
+
+  @@index([active, deletedAt])
+}
+
+/// One run of the game, from Play to the crash. The server times it, which caps the coins it can credit.
+model GameRun {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  customerId String    @db.Uuid
+  startedAt  DateTime  @default(now()) @db.Timestamptz(3)
+  /// Null while the run is going. A run left open is closed with nothing credited when the next one starts.
+  finishedAt DateTime? @db.Timestamptz(3)
+  /// What the app reported, and what was credited after the caps.
+  reported   Int       @default(0)
+  coins      Int       @default(0)
+  missed     Int       @default(0)
+  /// Metres run, for the best-run figure.
+  distance   Int       @default(0)
+
+  customer Customer    @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  views    AdView[]
+  entries  CoinEntry[]
+
+  @@index([customerId, startedAt(sort: Desc)])
+  @@index([startedAt(sort: Desc)])
+}
+
+/// An ad shown to a customer in a run. The bonus is paid once, and only when it was watched for the ad's full length.
+model AdView {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  adId        String    @db.Uuid
+  customerId  String    @db.Uuid
+  runId       String    @db.Uuid
+  startedAt   DateTime  @default(now()) @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+
+  ad        Ad         @relation(fields: [adId], references: [id], onDelete: Restrict)
+  customer  Customer   @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  run       GameRun    @relation(fields: [runId], references: [id], onDelete: Restrict)
+  coinEntry CoinEntry?
+
+  @@index([adId, startedAt(sort: Desc)])
+  @@index([runId])
+  @@index([customerId, startedAt(sort: Desc)])
+}
+
+/// The coin ledger: one row per change to a customer's coin balance, never changed or deleted. The balance is the sum.
+model CoinEntry {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  customerId String   @db.Uuid
+  /// Positive for coins earned, negative for a missed outlet or a reward. Never 0.
+  amount     Int
+  kind       CoinKind
+  runId      String?  @db.Uuid
+  adViewId   String?  @unique @db.Uuid
+  voucherId  String?  @unique @db.Uuid
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  run      GameRun? @relation(fields: [runId], references: [id], onDelete: Restrict)
+  adView   AdView?  @relation(fields: [adViewId], references: [id], onDelete: Restrict)
+  voucher  Voucher? @relation(fields: [voucherId], references: [id], onDelete: Restrict)
+
+  @@index([customerId, createdAt(sort: Desc)])
+  @@index([kind, createdAt(sort: Desc)])
 }

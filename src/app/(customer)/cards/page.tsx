@@ -6,6 +6,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { ActivityBadge } from '@/components/activity-badge';
 import { LoyaltyCard } from '@/components/loyalty-card';
 import { EmptyState } from '@/components/empty-state';
+import { GameBanner } from '@/components/game/game-banner';
 import { ShowQrButton } from '@/components/qr-sheet';
 import { Card, CardTitle, IconChip } from '@/components/ui';
 import { PenguinLoader } from '@/components/penguin-loader';
@@ -85,6 +86,8 @@ export default function CardsPage() {
           <ChevronRight size={20} className="text-muted" aria-hidden="true" />
         </Link>
       </div>
+
+      <GameBanner />
 
       <Card>
         <CardTitle action={<Link href="/history" className="text-sm font-bold">{tx('সব দেখুন', 'See all')}</Link>}>{tx('সাম্প্রতিক', 'Recent activity')}</CardTitle>

@@ -59,9 +59,9 @@ Customers sign in at `/login`, staff at `/staff/login`. The code and PIN are in 
 
 | App | Start at | Screens |
 |---|---|---|
-| Customer (mobile-first) | `/login` | Sign-in (phone and code) → Profile setup → My card with a rotating QR → Card details → Rewards (vouchers) → Offers → Outlets → History → Notifications → Profile (language, theme, offer SMS, push notifications) |
+| Customer (mobile-first) | `/login` | Sign-in (phone and code) → Profile setup → My card with a rotating QR → Card details → Rewards (vouchers) → Offers → Outlets → History → Notifications → Profile (language, theme, offer SMS, push notifications) → Penguin Run, the mini game (`/game`, from the banner on the card page) |
 | Cashier | `/cashier/scan` | Scan the member QR (camera, where the browser supports it) or search by number or name, add a new customer, redeem a voucher by code → Add stamps (with undo and the daily limit) or give a reward → Customers → Today |
-| Management (web) | `/owner` | Dashboard → Customers (groups, search, export CSV) → Customer detail (adjust stamps, notes) → Loyalty card setup → Offers → SMS campaigns → Staff → Outlets (add and edit, map pin, opening hours) → Activity log (counter work and management changes) → Settings (contact and links for customers, reward validity, inactive days, undo window, staff sign-out time, counter QR poster) |
+| Management (web) | `/owner` | Dashboard → Customers (groups, search, export CSV) → Customer detail (adjust stamps, notes) → Loyalty card setup → Offers → Game & ads (poster ads in the game, its reward and rules) → SMS campaigns → Staff → Outlets (add and edit, map pin, opening hours) → Activity log (counter work and management changes) → Settings (contact and links for customers, reward validity, inactive days, undo window, staff sign-out time, counter QR poster) |
 
 **Try the live link.** The apps are three views of one database, so you can watch them agree:
 
@@ -97,6 +97,14 @@ Browser ──► src/app/api/**/route.ts ──► src/server/domain/*  ──�
 - **All "days" are Dhaka days** (Asia/Dhaka, UTC+6), whatever the server or phone time zone is: the daily limit, visits, "today" and the dashboard all agree.
 - **Constraints live in the database too** (CHECK constraints and triggers in `prisma/migrations/…_invariants`), so a bug in the code cannot write a stamp count below zero or redeem a voucher without saying who did it.
 
+### Penguin Run (the mini game)
+
+The penguin from the logo runs up a Dhaka road (`/game` in the customer app): swipe or tap to change lanes, pick up coins, and dodge rickshaws, CNGs, buses, potholes and cows. Every 11 to 14 seconds a ChaJoy outlet (named after a real one) appears by the road with a lime mat across the nearest lane. Running onto the mat enters the outlet and shows a **poster ad**, full screen, for its few seconds (5 by default); watching to the end earns the ad bonus (10 coins). Running past costs the miss penalty (5 coins, never below a 0 balance). When the balance reaches the coin target (10,000), the customer claims the game reward: a voucher like any other, redeemed at the counter. With no poster switched on, no outlets appear.
+
+- **Management → Game & ads** adds poster ads (a portrait picture, made small in the browser and stored in the database, at most 400 KB, served at `/api/ads/[id]/image`), pauses and deletes them, and shows how often each was shown and watched. The owner sets the reward, the coin target, the ad bonus, the miss penalty, the daily coin limit, the reward's validity, and can switch the game off (Setting key `game`, `src/lib/domain/game.ts`).
+- **The server does not trust the phone.** A run is started and timed by the server; at the end it credits the coins the app reports, but never more than three a second of the run's length and never past the customer's daily limit of road coins (1,000 by default). An ad bonus is paid once per view, only when the ad's full length has passed since the server started it, at most 30 times a day, and a run cannot show more ads than its length allows. The game itself lays coins out at about two a second, so an honest run is never cut.
+- **Coins are a ledger.** `CoinEntry` is append-only like the stamp ledger (run coins, ad bonuses, miss penalties, claims); the balance is its sum, and every change locks the customer's row first. `npm run db:verify` also checks no balance is below zero and every claim has its game voucher.
+
 ### Security
 
 - **Customers** sign in with a phone number and a 6-digit code (5 minutes, 5 tries, 30 seconds between codes, 5 an hour per number, 20 an hour per IP, stored only as an HMAC). **Staff** sign in with a phone number and a 6-digit PIN (scrypt with a pepper; 5 wrong tries lock the account for 15 minutes). **Managers and owners** also enter a one-time code.
@@ -126,11 +134,11 @@ A customer can turn on notifications for a browser or phone on the Profile scree
 
 | Area | Endpoints |
 |---|---|
-| Public | `GET /api/health`, `/api/program`, `/api/branches` |
+| Public | `GET /api/health`, `/api/program`, `/api/branches`, `/api/settings`, `/api/ads/[id]/image` (poster pictures) |
 | Sign-in | `POST /api/auth/otp/request`, `/api/auth/otp/verify` (customers); `/api/auth/staff/login`, `/api/auth/staff/otp` (staff); `GET /api/auth/session`; `POST /api/auth/logout` |
-| Customer | `/api/me`, `/api/me/wallet`, `/api/me/qr`, `/api/me/history`, `/api/me/notifications`, `/api/me/offers/[id]/claim`, `/api/me/delete`; push: `/api/me/push` (GET status, PUT subscribe), `/api/me/push/unsubscribe`, `/api/me/push/test` |
+| Customer | `/api/me`, `/api/me/wallet`, `/api/me/qr`, `/api/me/history`, `/api/me/notifications`, `/api/me/offers/[id]/claim`, `/api/me/delete`; push: `/api/me/push` (GET status, PUT subscribe), `/api/me/push/unsubscribe`, `/api/me/push/test`; game: `GET /api/me/game`, `POST /api/me/game/runs`, `/runs/[id]/ads`, `/runs/[id]/finish`, `/ads/[id]/complete`, `/claim` |
 | Cashier | `/api/cashier/me`, `/scan`, `/customers` (search, add), `/customers/[id]`, `/stamps`, `/stamps/[id]/undo`, `/vouchers/lookup`, `/vouchers/[id]/redeem`, `/today`; `POST /api/staff/pin` (change own PIN) |
-| Management | `/api/admin/dashboard`, `/customers` (+ `[id]`, `activity`, `adjust`, `note`, `export`), `/program` (+ `impact`), `/offers` (+ `[id]`, `status`), `/staff` (+ `[id]`, `reset-pin`), `/sms` (+ `campaigns`, `send`), `/branches` (+ `[id]`) |
+| Management | `/api/admin/dashboard`, `/customers` (+ `[id]`, `activity`, `adjust`, `note`, `export`), `/program` (+ `impact`), `/offers` (+ `[id]`, `status`), `/staff` (+ `[id]`, `reset-pin`), `/sms` (+ `campaigns`, `send`), `/branches` (+ `[id]`), `/settings`, `/activity`, `/game` (figures, rules and reward), `/ads` (+ `[id]`) |
 | Scheduler | `GET/POST /api/cron/sms` every few minutes, `GET/POST /api/cron/cleanup` daily (both need `CRON_SECRET`) |
 
 ## Project structure
@@ -202,6 +210,8 @@ Known limits:
 - "Double stamp" offers are shown to customers, but the counter does not double the stamps by itself yet.
 - The SMS balance is a number the owner keeps in step with the gateway account (SMS screen → Set balance); it is not read from the gateway.
 - The management dashboard's customer totals count every customer, even when a manager's figures are limited to their outlets.
+- Penguin Run's poster pictures live in the database (at most 400 KB each). With many posters, move them to object storage (Vercel Blob, for example) behind the same image address.
+- The game trusts the phone for which outlets were missed (it can only report fewer, which saves the customer coins); what it can credit is capped by the server.
 
 ## Brand tokens
 

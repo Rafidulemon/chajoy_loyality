@@ -100,6 +100,7 @@ function termsFor(d: Draft): Text[] {
   if (d.kind === 'stamp') return [t('প্রতি গ্রাহক একবারই নিতে পারবেন', 'One claim per customer'), t('স্ট্যাম্প সরাসরি আপনার কার্ডে যোগ হবে', 'The stamp is added straight to your card')];
   if (d.kind === 'voucher') return [t(`নেওয়ার ${bnDigits(String(d.voucherDays))} দিনের মধ্যে ব্যবহার করতে হবে`, `Use within ${d.voucherDays} days of claiming`), t('প্রতি ভিজিটে ১টি', 'One per visit')];
   if (d.kind === 'double') return [t('অন্য অফারের সাথে মেশানো যাবে না', 'Cannot be combined with other offers')];
+  if (d.kind === 'birthday') return [t('জন্মদিনের সপ্তাহে ব্যবহার করতে হবে', 'Use it during your birthday week')];
   return [t('সীমিত সময়ের জন্য', 'Limited time only'), t('স্ট্যাম্প যথারীতি পাবেন', 'Stamps are earned as usual')];
 }
 
@@ -326,8 +327,9 @@ export default function OffersAdminPage() {
 
               <fieldset disabled={saving} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
                 <Field id="o-kind" label={tx('ধরন', 'Type')} hint={l(KINDS[draft.kind].hint)}>
-                  <select id="o-kind" value={draft.kind} onChange={(e) => setKind(e.target.value as OfferKind)} disabled={draft.kind === 'birthday'} className={inputClass}>
-                    {(Object.keys(KINDS) as OfferKind[]).filter((k) => k !== 'birthday' || draft.kind === 'birthday').map((k) => (
+                  <select id="o-kind" value={draft.kind} onChange={(e) => setKind(e.target.value as OfferKind)} disabled={draft.id !== null && draft.kind === 'birthday'} className={inputClass}>
+                    {/* There is one birthday offer: it can be made here while none exists, and its type cannot change later. */}
+                    {(Object.keys(KINDS) as OfferKind[]).filter((k) => k !== 'birthday' || draft.kind === 'birthday' || !rows.some((o) => o.kind === 'birthday')).map((k) => (
                       <option key={k} value={k}>{l(KINDS[k].label)}</option>
                     ))}
                   </select>

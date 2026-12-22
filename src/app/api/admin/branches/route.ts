@@ -1,7 +1,16 @@
 import { db } from '@/server/db';
+import { createBranch } from '@/server/domain/admin-branches';
+import { staffContext } from '@/server/domain/audit';
 import { toBranchDto } from '@/server/domain/dto';
 import { staffRoute } from '@/server/http';
+import { branchCreate } from '@/lib/contracts/schemas';
 import type { AdminBranchDto } from '@/lib/contracts/admin';
+import type { BranchDto } from '@/lib/contracts/dto';
+
+/** Add an outlet (MG-18). Owner only. */
+export const POST = staffRoute({ permission: 'outlets.manage', body: branchCreate }, async ({ staff, body, requestId }): Promise<BranchDto> =>
+  createBranch({ data: body, ctx: staffContext(staff, requestId) }),
+);
 
 /** The outlets for management, with how many staff work at each and how many customers joined there. */
 export const GET = staffRoute({ permission: 'dashboard.view' }, async (): Promise<AdminBranchDto[]> => {

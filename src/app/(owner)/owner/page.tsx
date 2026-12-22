@@ -48,6 +48,7 @@ function DashboardSkeleton() {
 
 function Overview({ d, canEditProgram }: { d: DashboardDto; canEditProgram: boolean }) {
   const { tx, l, n } = useI18n();
+  const can = useCan();
   const shop = useProgram();
   const { program } = shop;
   const t = d.totals;
@@ -142,8 +143,8 @@ function Overview({ d, canEditProgram }: { d: DashboardDto; canEditProgram: bool
             <div className="relative mt-3 grid gap-1" style={{ gridTemplateColumns: `repeat(${Math.min(shop.total, 10)}, minmax(0, 1fr))` }}>
               {Array.from({ length: shop.total }, (_, i) => {
                 const last = i === shop.total - 1;
-                const filled = i < Math.ceil(shop.total / 2);
-                return <span key={i} className={`aspect-square rounded-full ${last ? 'bg-white' : filled ? '' : 'border-2 border-dashed'}`} style={!last && filled ? { background: shop.stampBg } : !last ? { borderColor: shop.dash } : undefined} />;
+                // The card's shape only: empty slots and the reward, not a made-up customer's progress.
+                return <span key={i} className={`aspect-square rounded-full ${last ? 'bg-white' : 'border-2 border-dashed'}`} style={!last ? { borderColor: shop.dash } : undefined} />;
               })}
             </div>
           </div>
@@ -159,7 +160,7 @@ function Overview({ d, canEditProgram }: { d: DashboardDto; canEditProgram: bool
 
       <div className="flex flex-wrap gap-4">
         <Card className="min-w-0 flex-[999_1_440px]">
-          <CardTitle action={<Link href="/owner/customers" className="text-sm font-bold">{tx('সব দেখুন', 'See all')}</Link>}>{tx('সাম্প্রতিক কার্যকলাপ', 'Recent activity')}</CardTitle>
+          <CardTitle action={can('audit.view') && <Link href="/owner/activity" className="text-sm font-bold">{tx('সব দেখুন', 'See all')}</Link>}>{tx('সাম্প্রতিক কার্যকলাপ', 'Recent activity')}</CardTitle>
           {feed.length === 0 ? (
             <p className="py-8 text-center text-muted">{tx('গত ৩০ দিনে কোনো কার্যকলাপ নেই।', 'No activity in the last 30 days.')}</p>
           ) : (
@@ -264,7 +265,7 @@ export default function DashboardPage() {
   return (
     <>
       <OwnerHeader
-        title={tx('স্বাগতম, চা জয়', 'Welcome, ChaJoy')}
+        title={staff ? tx(`স্বাগতম, ${staff.name.split(' ')[0]}`, `Welcome, ${staff.name.split(' ')[0]}`) : tx('স্বাগতম', 'Welcome')}
         subtitle={`${scope} · ${tx('গত ৩০ দিনের সারসংক্ষেপ', 'Last 30 days')}`}
         actions={<ButtonLink href="/owner/customers?add=1" size="sm"><Plus size={18} strokeWidth={2.4} aria-hidden="true" />{tx('গ্রাহক যোগ করুন', 'Add customer')}</ButtonLink>}
       />

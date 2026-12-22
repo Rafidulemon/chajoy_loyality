@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useSWRConfig } from 'swr';
-import { ArrowLeft, Send } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { LoadError, Skeleton } from '@/components/owner-feedback';
 import { OwnerHeader } from '@/components/owner-header';
 import { Badge, Button, ButtonLink, Card, CardTitle, Field, IconChip, Notice, Stepper, inputClass } from '@/components/ui';
@@ -240,7 +240,6 @@ function Loaded({ data }: { data: AdminCustomerDto }) {
         back={<Link href="/owner/customers" className="inline-flex min-h-8 items-center gap-1.5 self-start text-sm font-bold"><ArrowLeft size={16} aria-hidden="true" />{tx('সব গ্রাহক', 'All customers')}</Link>}
         title={l(view.name)}
         subtitle={tx(`গ্রাহক ${since.bn} থেকে · ${joinedVia.bn}`, `Customer since ${since.en} · ${joinedVia.en}`)}
-        actions={<ButtonLink href="/owner/sms" variant="secondary" size="sm"><Send size={18} aria-hidden="true" />{tx('SMS পাঠান', 'Send SMS')}</ButtonLink>}
       />
       <div className="flex flex-wrap items-start gap-[18px]">
         <div className="flex min-w-0 flex-[3_1_420px] flex-col gap-[18px]">

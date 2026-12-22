@@ -299,7 +299,7 @@ export default function ProgramPage() {
                     icon={<Cake size={18} aria-hidden="true" />}
                     color="#FF8FB1"
                     label={tx('জন্মদিনের রিওয়ার্ড', 'Birthday reward')}
-                    sub={birthdayGone ? tx('অফার স্ক্রিনে এই অফারটি মুছে ফেলা হয়েছে', 'This offer was deleted on the Offers screen') : tx('অফার বারে জন্মদিনের অফার চালু বা বন্ধ করে', 'Turns the birthday offer on or off')}
+                    sub={birthdayGone ? tx('কোনো জন্মদিনের অফার নেই। অফার স্ক্রিনে একটি তৈরি করুন।', 'There is no birthday offer. Create one on the Offers screen.') : tx('অফার বারে জন্মদিনের অফার চালু বা বন্ধ করে', 'Turns the birthday offer on or off')}
                     checked={birthday}
                     onChange={(v) => update((e) => ({ ...e, birthday: v }))}
                   />

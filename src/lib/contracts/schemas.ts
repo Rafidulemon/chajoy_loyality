@@ -185,6 +185,40 @@ export const branchHours = z
   .object({ openMinute: z.number().int().min(0).max(1439), closeMinute: z.number().int().min(1).max(1440) })
   .refine((v) => v.closeMinute > v.openMinute, 'Closing time must be after opening time');
 
+/** An outlet's details. Coordinates must fall inside Bangladesh, which catches swapped or mistyped numbers. */
+const branchFields = {
+  nameBn: z.string().trim().min(1).max(60),
+  nameEn: z.string().trim().min(1).max(60),
+  addressBn: z.string().trim().min(1).max(160),
+  addressEn: z.string().trim().min(1).max(160),
+  latitude: z.number().min(20.5).max(26.7),
+  longitude: z.number().min(88).max(92.7),
+  openMinute: z.number().int().min(0).max(1439),
+  closeMinute: z.number().int().min(1).max(1440),
+};
+
+export const branchCreate = z.object(branchFields).refine((v) => v.closeMinute > v.openMinute, 'Closing time must be after opening time');
+
+/** Any of the details; opening and closing time go together. A body with only the two times is the old "hours" change. */
+export const branchUpdate = z
+  .object(branchFields)
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, 'Nothing to change')
+  .refine((v) => (v.openMinute === undefined) === (v.closeMinute === undefined), 'Send both opening and closing time')
+  .refine((v) => v.openMinute === undefined || v.closeMinute === undefined || v.closeMinute > v.openMinute, 'Closing time must be after opening time');
+
+/** The SMS balance as the gateway account shows it. */
+export const smsBalanceSet = z.object({ balance: z.number().int().min(0).max(10_000_000) });
+
+/** The management activity log: counter work, management changes, or both, newest first, paged by time. */
+export const activityLogQuery = z.object({
+  kind: z.enum(['all', 'counter', 'changes']).default('all'),
+  branch: id.optional(),
+  staff: id.optional(),
+  before: z.iso.datetime().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(40),
+});
+
 export const smsCampaignCreate = z.object({
   name: z.string().trim().min(1).max(80),
   audience: z.enum(['all', 'lapsed', 'reward-ready', 'birthday-week']),
@@ -200,6 +234,9 @@ export type OfferSave = z.infer<typeof offerSave>;
 export type StaffCreate = z.infer<typeof staffCreate>;
 export type StaffUpdate = z.infer<typeof staffUpdate>;
 export type SmsCampaignCreate = z.infer<typeof smsCampaignCreate>;
+export type BranchCreate = z.infer<typeof branchCreate>;
+export type BranchUpdate = z.infer<typeof branchUpdate>;
+export type ActivityLogQuery = z.infer<typeof activityLogQuery>;
 
 export type CustomerOtpRequest = z.infer<typeof customerOtpRequest>;
 export type CustomerOtpVerify = z.infer<typeof customerOtpVerify>;

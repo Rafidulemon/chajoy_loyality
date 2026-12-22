@@ -21,11 +21,15 @@ export const PERMISSIONS = {
   'offers.manage': MANAGEMENT,
   'sms.send': MANAGEMENT,
   'dashboard.view': MANAGEMENT,
+  /** The activity log. A manager sees their own outlets and their own changes; the owner sees everything. */
+  'audit.view': MANAGEMENT,
   'program.edit': OWNER_ONLY,
   'staff.manage': OWNER_ONLY,
   'outlets.manage': OWNER_ONLY,
   'customers.export': OWNER_ONLY,
-  'audit.view': OWNER_ONLY,
+  /** Set the SMS balance to what the SMS gateway account holds. */
+  'sms.balance': OWNER_ONLY,
+
 } as const satisfies Record<string, readonly StaffRole[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

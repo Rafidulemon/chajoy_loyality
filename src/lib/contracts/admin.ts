@@ -108,6 +108,31 @@ export type StaffSecretDto = { staff: StaffRowDto; temporaryPin: string };
 export type AdminBranchDto = BranchDto & { staffCount: number; customerCount: number };
 
 // ---------------------------------------------------------------------------------------------
+// Activity log (MG-23): counter work from the ledger, management changes from the audit log
+// ---------------------------------------------------------------------------------------------
+
+/** A stamp, undo, reward given or new customer at the counter (the same line the dashboard shows). */
+export type CounterLogItemDto = FeedItemDto & { source: 'counter' };
+
+/** A change made in management (or a customer erasing their account), from the audit log. */
+export type ChangeLogItemDto = {
+  source: 'change';
+  id: string;
+  at: Iso;
+  /** Dotted name such as "offer.create" or "branch.hours". The app turns it into a sentence. */
+  action: string;
+  actor: { kind: 'staff' | 'customer' | 'system'; id: string | null; name: string | null; role: StaffRoleDto | null };
+  branch: TextPair | null;
+  /** What was changed: a customer, staff member, offer, outlet, campaign, or the program. */
+  target: { kind: string; id: string | null; name: string | null; title: TextPair | null; memberNo: number | null };
+  /** A short, safe summary of the change for the sentence (never secrets). */
+  details: Record<string, string | number | boolean | null> | null;
+};
+
+export type ActivityLogItemDto = CounterLogItemDto | ChangeLogItemDto;
+export type ActivityLogDto = { items: ActivityLogItemDto[]; nextBefore: Iso | null };
+
+// ---------------------------------------------------------------------------------------------
 // Offers (MG-12, MG-13)
 // ---------------------------------------------------------------------------------------------
 

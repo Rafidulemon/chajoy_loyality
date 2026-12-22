@@ -2,68 +2,90 @@
 
 import { useState } from 'react';
 import { useSWRConfig } from 'swr';
-import { Clock, Download, Gift, LogOut, Pencil, Plus, QrCode, Send, Shield, Store } from 'lucide-react';
+import { Clock, LogOut, MapPin, Pencil, Plus, Printer, QrCode, Shield, Store } from 'lucide-react';
 import { BrandIcon } from '@/components/brand';
 import { ChangePinButton } from '@/components/change-pin';
 import { LoadError, Skeleton } from '@/components/owner-feedback';
 import { OwnerHeader } from '@/components/owner-header';
-import { SwitchRow } from '@/components/setting-row';
-import { Badge, Button, Card, Field, Notice, Segmented, inputClass } from '@/components/ui';
+import { Badge, Button, ButtonLink, Card, Field, Notice, inputClass } from '@/components/ui';
 import { ADMIN_BRANCHES_KEY, useAdminBranches, useCan, type AdminBranchView } from '@/lib/api/admin-customers';
 import { api } from '@/lib/api/client';
 import { signOut } from '@/lib/api/session';
 import type { BranchDto } from '@/lib/contracts/dto';
+import type { BranchCreate, BranchUpdate } from '@/lib/contracts/schemas';
+import { coordsFrom, inBangladesh, isShortMapsLink } from '@/lib/domain/maps';
 import { fromTime, hour12, toTime } from '@/lib/hours';
 import { useI18n, type Text } from '@/lib/i18n';
-
-/** Marks a card whose controls are drawn but not connected to the server yet: nothing typed or switched in it is kept. */
-function PreviewBadge({ className }: { className?: string }) {
-  const { tx } = useI18n();
-  return <Badge tone="warn" wrap className={className}>{tx('শুধু প্রিভিউ, এখনো সেভ হয় না', 'Preview only, not saved yet')}</Badge>;
-}
 
 /** A closing time of exactly midnight is stored as 24:00 (1440); the time box and the 12-hour text both want 0. */
 const clockMinute = (minute: number) => minute % 1440;
 
-function Outlets() {
-  const { tx, l, n } = useI18n();
-  const can = useCan();
-  const canEdit = can('outlets.manage');
-  const { mutate } = useSWRConfig();
-  const { branches, error, loading, reload } = useAdminBranches();
+type Draft = { nameBn: string; nameEn: string; addressBn: string; addressEn: string; lat: string; lng: string; open: string; close: string };
+const EMPTY: Draft = { nameBn: '', nameEn: '', addressBn: '', addressEn: '', lat: '', lng: '', open: '11:00', close: '23:00' };
+const draftOf = (b: AdminBranchView): Draft => ({
+  nameBn: b.name.bn,
+  nameEn: b.name.en,
+  addressBn: b.address.bn,
+  addressEn: b.address.en,
+  lat: String(b.lat),
+  lng: String(b.lng),
+  open: toTime(clockMinute(b.hours.open)),
+  close: toTime(clockMinute(b.hours.close)),
+});
 
-  /** Which outlet's opening hours are being edited, and the times typed so far. */
-  const [editing, setEditing] = useState('');
-  const [times, setTimes] = useState({ open: '11:00', close: '23:00' });
-  /** What is wrong with the times typed (checked here), and what the server said when it refused them. */
-  const [hoursError, setHoursError] = useState<Text | null>(null);
+/**
+ * Adds an outlet, or edits one: names and addresses in both languages, the map pin (paste a Google Maps link or type the
+ * coordinates) and opening hours. An edit sends only what changed, so the activity log names exactly that.
+ */
+function OutletForm({ branch, onDone }: { branch: AdminBranchView | null; onDone: (saved: Text | null) => void }) {
+  const { tx, l } = useI18n();
+  const { mutate } = useSWRConfig();
+  const [d, setD] = useState<Draft>(branch ? draftOf(branch) : EMPTY);
+  const [link, setLink] = useState('');
+  const [problem, setProblem] = useState<Text | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
-  const [hoursSaved, setHoursSaved] = useState<Text | null>(null);
-
-  const edit = (b: AdminBranchView) => {
-    if (editing === b.id) return setEditing('');
-    setTimes({ open: toTime(clockMinute(b.hours.open)), close: toTime(clockMinute(b.hours.close)) });
-    setHoursError(null);
+  const set = (key: keyof Draft) => (e: { target: { value: string } }) => {
+    setD({ ...d, [key]: e.target.value });
+    setProblem(null);
     setFailure(null);
-    setHoursSaved(null);
-    setEditing(b.id);
   };
 
-  const saveHours = async (b: AdminBranchView) => {
+  const pasteLink = (value: string) => {
+    setLink(value);
+    setProblem(null);
+    const c = coordsFrom(value);
+    if (c) setD((prev) => ({ ...prev, lat: String(c.lat), lng: String(c.lng) }));
+    else if (isShortMapsLink(value)) setProblem({ bn: 'ছোট লিংক থেকে অবস্থান পড়া যায় না। লিংকটি খুলে ব্রাউজারের পুরো ঠিকানা কপি করে দিন।', en: 'A short link hides the location. Open it and paste the full address from the browser bar.' });
+  };
+
+  const save = async () => {
     if (saving) return;
-    const open = fromTime(times.open);
-    // The time box gives 00:00 for midnight, and an outlet that closes at midnight closes at the end of the day: 24:00 (1440).
-    const close = fromTime(times.close) || 1440;
-    if (close <= open) return setHoursError({ bn: 'বন্ধের সময় খোলার সময়ের পরে হতে হবে', en: 'Closing time must be after opening time' });
+    const lat = Number(d.lat);
+    const lng = Number(d.lng);
+    const open = fromTime(d.open);
+    const close = fromTime(d.close) || 1440;
+    if (![d.nameBn, d.nameEn, d.addressBn, d.addressEn].every((v) => v.trim())) return setProblem({ bn: 'দুই ভাষাতেই নাম ও ঠিকানা লিখুন', en: 'Enter the name and address in both languages' });
+    if (!d.lat.trim() || !d.lng.trim() || !Number.isFinite(lat) || !Number.isFinite(lng) || !inBangladesh(lat, lng)) return setProblem({ bn: 'ম্যাপের অবস্থান দিন: Google Maps লিংক পেস্ট করুন বা বাংলাদেশের অক্ষাংশ-দ্রাঘিমাংশ লিখুন', en: 'Add the map pin: paste a Google Maps link or type coordinates inside Bangladesh' });
+    if (close <= open) return setProblem({ bn: 'বন্ধের সময় খোলার সময়ের পরে হতে হবে', en: 'Closing time must be after opening time' });
+
+    const full: BranchCreate = { nameBn: d.nameBn.trim(), nameEn: d.nameEn.trim(), addressBn: d.addressBn.trim(), addressEn: d.addressEn.trim(), latitude: lat, longitude: lng, openMinute: open, closeMinute: close };
     setSaving(true);
-    setHoursError(null);
     setFailure(null);
     try {
-      await api.patch<BranchDto>(`/api/admin/branches/${b.id}`, { openMinute: open, closeMinute: close });
-      await mutate(ADMIN_BRANCHES_KEY);
-      setEditing('');
-      setHoursSaved(b.name);
+      if (!branch) {
+        await api.post<BranchDto>(ADMIN_BRANCHES_KEY, full);
+      } else {
+        const was = { nameBn: branch.name.bn, nameEn: branch.name.en, addressBn: branch.address.bn, addressEn: branch.address.en, latitude: branch.lat, longitude: branch.lng, openMinute: branch.hours.open, closeMinute: branch.hours.close };
+        const changed: BranchUpdate = {};
+        for (const k of Object.keys(full) as (keyof BranchCreate)[]) if (full[k] !== was[k]) (changed as Record<string, unknown>)[k] = full[k];
+        // Hours go together, as the server expects.
+        if ('openMinute' in changed || 'closeMinute' in changed) Object.assign(changed, { openMinute: open, closeMinute: close });
+        if (!Object.keys(changed).length) return onDone(null);
+        await api.patch<BranchDto>(`${ADMIN_BRANCHES_KEY}/${branch.id}`, changed);
+      }
+      await Promise.all([mutate(ADMIN_BRANCHES_KEY), mutate('/api/branches')]);
+      onDone({ bn: full.nameBn, en: full.nameEn });
     } catch (e) {
       setFailure(e);
     } finally {
@@ -71,19 +93,72 @@ function Outlets() {
     }
   };
 
+  const id = branch?.id ?? 'new';
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); void save(); }} className="mb-3 flex flex-col gap-3.5 rounded-2xl bg-surface2 p-4">
+      <h3 className="font-bold">{branch ? tx(`${branch.name.bn} এডিট করুন`, `Edit ${branch.name.en}`) : tx('নতুন আউটলেট', 'New outlet')}</h3>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
+        <Field id={`nbn-${id}`} label={tx('নাম (বাংলা)', 'Name (Bangla)')}><input id={`nbn-${id}`} maxLength={60} value={d.nameBn} onChange={set('nameBn')} placeholder="উত্তরা সেক্টর ১৩" className={inputClass} /></Field>
+        <Field id={`nen-${id}`} label={tx('নাম (ইংরেজি)', 'Name (English)')}><input id={`nen-${id}`} maxLength={60} value={d.nameEn} onChange={set('nameEn')} placeholder="Uttara Sector 13" className={inputClass} /></Field>
+        <Field id={`abn-${id}`} label={tx('ঠিকানা (বাংলা)', 'Address (Bangla)')}><input id={`abn-${id}`} maxLength={160} value={d.addressBn} onChange={set('addressBn')} className={inputClass} /></Field>
+        <Field id={`aen-${id}`} label={tx('ঠিকানা (ইংরেজি)', 'Address (English)')}><input id={`aen-${id}`} maxLength={160} value={d.addressEn} onChange={set('addressEn')} className={inputClass} /></Field>
+      </div>
+      <Field
+        id={`map-${id}`}
+        label={tx('Google Maps লিংক', 'Google Maps link')}
+        hint={tx('Google Maps-এ আউটলেটটি খুলে ব্রাউজারের ঠিকানা পেস্ট করুন। অবস্থান নিজে থেকে বসে যাবে।', 'Open the outlet on Google Maps and paste the address from the browser bar. The pin fills in by itself.')}
+      >
+        <input id={`map-${id}`} value={link} onChange={(e) => pasteLink(e.target.value)} placeholder="https://www.google.com/maps/place/…" className={inputClass} />
+      </Field>
+      <div className="flex flex-wrap items-end gap-3">
+        <Field id={`lat-${id}`} label={tx('অক্ষাংশ', 'Latitude')}><input id={`lat-${id}`} inputMode="decimal" value={d.lat} onChange={set('lat')} placeholder="23.80662" className={`${inputClass} w-[150px]`} /></Field>
+        <Field id={`lng-${id}`} label={tx('দ্রাঘিমাংশ', 'Longitude')}><input id={`lng-${id}`} inputMode="decimal" value={d.lng} onChange={set('lng')} placeholder="90.37198" className={`${inputClass} w-[150px]`} /></Field>
+        {d.lat && d.lng && inBangladesh(Number(d.lat), Number(d.lng)) && (
+          <a href={`https://www.google.com/maps?q=${Number(d.lat)},${Number(d.lng)}`} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1.5 text-sm font-bold underline underline-offset-4">
+            <MapPin size={16} aria-hidden="true" />{tx('ম্যাপে দেখুন', 'Check on the map')}
+          </a>
+        )}
+      </div>
+      <div className="flex flex-wrap items-end gap-3">
+        <Field id={`open-${id}`} label={tx('খোলে', 'Opens')}><input id={`open-${id}`} type="time" required value={d.open} onChange={set('open')} className={`${inputClass} w-[140px]`} /></Field>
+        <Field id={`close-${id}`} label={tx('বন্ধ হয়', 'Closes')}><input id={`close-${id}`} type="time" required value={d.close} onChange={set('close')} className={`${inputClass} w-[140px]`} /></Field>
+      </div>
+      {problem && <p role="alert" className="text-[13px] font-semibold text-danger">{l(problem)}</p>}
+      {failure != null && <LoadError error={failure} />}
+      <div className="flex flex-wrap gap-2.5">
+        <Button type="submit" size="sm" disabled={saving}>{saving ? tx('সেভ হচ্ছে…', 'Saving…') : branch ? tx('সেভ করুন', 'Save changes') : tx('আউটলেট যোগ করুন', 'Add outlet')}</Button>
+        <Button type="button" variant="secondary" size="sm" onClick={() => onDone(null)} disabled={saving}>{tx('বাতিল', 'Cancel')}</Button>
+      </div>
+    </form>
+  );
+}
+
+function Outlets() {
+  const { tx, l, n } = useI18n();
+  const can = useCan();
+  const canEdit = can('outlets.manage');
+  const { branches, error, loading, reload } = useAdminBranches();
+  /** '' = no form, 'new' = adding, otherwise the id of the outlet being edited. */
+  const [open, setOpen] = useState('');
+  const [saved, setSaved] = useState<Text | null>(null);
+  const done = (name: Text | null) => {
+    setOpen('');
+    if (name) setSaved(name);
+  };
+
   return (
     <Card>
       <div className="mb-2 flex items-center justify-between gap-2">
-        <h2 className="text-lg font-bold">{tx('আউটলেট', 'Outlets')}</h2>
-        {canEdit && (
-          <Button variant="secondary" size="sm" disabled title={tx('পরে যোগ হবে', 'Planned for a later release')}>
+        <h2 className="text-lg font-bold">{tx(`আউটলেট (${n(branches.length)})`, `Outlets (${branches.length})`)}</h2>
+        {canEdit && open !== 'new' && (
+          <Button variant="secondary" size="sm" onClick={() => { setOpen('new'); setSaved(null); }}>
             <Plus size={16} strokeWidth={2.4} aria-hidden="true" />{tx('আউটলেট যোগ', 'Add outlet')}
           </Button>
         )}
       </div>
-      {canEdit && <p className="mb-2 text-[13px] text-muted">{tx('নতুন আউটলেট যোগ করা পরের ধাপে আসছে। এখন শুধু খোলা-বন্ধের সময় বদলানো যায়।', 'Adding outlets is planned for a later release. For now you can change opening hours.')}</p>}
-      {!canEdit && <p className="mb-2 text-[13px] text-muted">{tx('খোলা-বন্ধের সময় শুধু মালিক বদলাতে পারেন।', 'Only the owner can change opening hours.')}</p>}
-      {hoursSaved && <Notice>{tx(`${hoursSaved.bn}-এর সময় আপডেট হয়েছে। গ্রাহকরা এক মিনিটের মধ্যে আউটলেট পেজে নতুন সময় দেখবেন।`, `${hoursSaved.en} hours updated. Customers see the new hours on the Outlets page within a minute.`)}</Notice>}
+      {!canEdit && <p className="mb-2 text-[13px] text-muted">{tx('আউটলেট যোগ বা এডিট শুধু মালিক করতে পারেন।', 'Only the owner can add or edit outlets.')}</p>}
+      {saved && <Notice>{tx(`${saved.bn} সেভ হয়েছে। গ্রাহকরা এক মিনিটের মধ্যে আউটলেট পেজে দেখবেন।`, `${saved.en} saved. Customers see it on the Outlets page within a minute.`)}</Notice>}
+      {canEdit && open === 'new' && <OutletForm branch={null} onDone={done} />}
       {error && !branches.length ? (
         <LoadError error={error} onRetry={reload} className="mt-2" />
       ) : loading ? (
@@ -114,20 +189,19 @@ function Outlets() {
                 </span>
                 {b.main && <Badge>{tx('প্রধান', 'Main')}</Badge>}
                 {!b.active && <Badge tone="danger">{tx('স্থায়ীভাবে বন্ধ', 'Closed for good')}</Badge>}
-                {canEdit && b.active && (
-                  <button type="button" onClick={() => edit(b)} aria-expanded={editing === b.id} aria-label={tx(`${b.name.bn}-এর সময় এডিট করুন`, `Edit ${b.name.en} hours`)} className="flex size-10 shrink-0 items-center justify-center rounded-xl text-muted hover:bg-surface2"><Pencil size={18} aria-hidden="true" /></button>
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => { setOpen(open === b.id ? '' : b.id); setSaved(null); }}
+                    aria-expanded={open === b.id}
+                    aria-label={tx(`${b.name.bn} এডিট করুন`, `Edit ${b.name.en}`)}
+                    className="flex size-10 shrink-0 items-center justify-center rounded-xl text-muted hover:bg-surface2"
+                  >
+                    <Pencil size={18} aria-hidden="true" />
+                  </button>
                 )}
               </div>
-              {canEdit && editing === b.id && (
-                <form onSubmit={(e) => { e.preventDefault(); void saveHours(b); }} className="mb-3 flex flex-wrap items-end gap-3 rounded-2xl bg-surface2 p-3.5">
-                  <Field id={`open-${b.id}`} label={tx('খোলে', 'Opens')}><input id={`open-${b.id}`} type="time" required value={times.open} onChange={(e) => { setTimes({ ...times, open: e.target.value }); setHoursError(null); setFailure(null); }} className={`${inputClass} w-[140px]`} /></Field>
-                  <Field id={`close-${b.id}`} label={tx('বন্ধ হয়', 'Closes')}><input id={`close-${b.id}`} type="time" required value={times.close} onChange={(e) => { setTimes({ ...times, close: e.target.value }); setHoursError(null); setFailure(null); }} className={`${inputClass} w-[140px]`} /></Field>
-                  <Button type="submit" size="sm" disabled={saving}>{saving ? tx('সেভ হচ্ছে…', 'Saving…') : tx('সেভ করুন', 'Save hours')}</Button>
-                  <Button type="button" variant="secondary" size="sm" onClick={() => setEditing('')} disabled={saving}>{tx('বাতিল', 'Cancel')}</Button>
-                  {hoursError && <p role="alert" className="basis-full text-[13px] font-semibold text-danger">{l(hoursError)}</p>}
-                  {failure != null && <LoadError error={failure} className="basis-full" />}
-                </form>
-              )}
+              {canEdit && open === b.id && <OutletForm branch={b} onDone={done} />}
             </li>
           ))}
         </ul>
@@ -137,18 +211,7 @@ function Outlets() {
 }
 
 export default function SettingsPage() {
-  const { tx, l } = useI18n();
-  const { branches } = useAdminBranches();
-  const main = branches.find((b) => b.main);
-
-  // The brand profile, the customer-experience switches and the QR standee are drawn but not connected to the server yet, so they
-  // only hold what is typed or switched here until the page is left.
-  const [address, setAddress] = useState<string | null>(null);
-  const [smsStamp, setSmsStamp] = useState(false);
-  const [smsReady, setSmsReady] = useState(true);
-  const [selfJoin, setSelfJoin] = useState(true);
-  const [smsLang, setSmsLang] = useState<'bn' | 'en'>('bn');
-
+  const { tx } = useI18n();
   const [confirmOut, setConfirmOut] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const logOutEverywhere = () => {
@@ -160,62 +223,45 @@ export default function SettingsPage() {
 
   return (
     <>
-      <OwnerHeader title={tx('সেটিংস', 'Settings')} subtitle={tx('ব্র্যান্ড প্রোফাইল, আউটলেট ও পছন্দ', 'Brand profile, outlets and preferences')} />
+      <OwnerHeader title={tx('সেটিংস', 'Settings')} subtitle={tx('আউটলেট, কাউন্টার QR ও নিরাপত্তা', 'Outlets, counter QR and security')} />
       <div className="flex flex-wrap items-start gap-[18px]">
         <div className="flex min-w-0 flex-[3_1_420px] flex-col gap-[18px]">
-          <Card className="flex flex-col gap-4">
-            <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">{tx('ব্র্যান্ড প্রোফাইল', 'Brand profile')}</h2><PreviewBadge /></div>
-            <div className="flex flex-wrap items-center gap-4">
-              <BrandIcon size={120} className="rounded-full" />
-              <p className="flex-[1_1_200px] text-sm leading-relaxed text-muted">{tx('গ্রাহকের কার্ড, QR স্ট্যান্ডি ও SMS-এ এই লোগো দেখাবে।', 'This logo shows on customer cards, the QR standee and SMS.')}</p>
-            </div>
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4">
-              <Field id="nbn" label={tx('নাম (বাংলা)', 'Name (Bangla)')}><input id="nbn" defaultValue="চা জয়" className={inputClass} /></Field>
-              <Field id="nen" label={tx('নাম (ইংরেজি)', 'Name (English)')}><input id="nen" defaultValue="ChaJoy" className={inputClass} /></Field>
-              <Field id="ph" label={tx('যোগাযোগ নম্বর', 'Contact number')}><input id="ph" type="tel" placeholder="01XXX-XXXXXX" className={inputClass} /></Field>
-            </div>
-            <Field id="addr" label={tx('প্রধান অফিসের ঠিকানা', 'Head office address')}>
-              <textarea id="addr" rows={2} value={address ?? (main ? l(main.address) : '')} onChange={(e) => setAddress(e.target.value)} className={`${inputClass} h-auto resize-y py-3`} />
-            </Field>
-          </Card>
           <Outlets />
         </div>
 
         <div className="flex min-w-0 flex-[2_1_320px] flex-col gap-[18px]">
-          <Card className="px-5 py-2">
-            <div className="my-3 flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">{tx('গ্রাহকের অভিজ্ঞতা', 'Customer experience')}</h2><PreviewBadge /></div>
-            <SwitchRow icon={<Send size={18} aria-hidden="true" />} color="#F5D900" label={tx('স্ট্যাম্প পেলে SMS', 'SMS on every stamp')} sub={tx('প্রতিটি স্ট্যাম্পে ১টি SMS খরচ হবে', 'Uses 1 SMS per stamp')} checked={smsStamp} onChange={setSmsStamp} />
-            <SwitchRow icon={<Gift size={18} aria-hidden="true" />} color="#FF8A9A" label={tx('রিওয়ার্ড রেডি হলে SMS', 'SMS when reward is ready')} sub={tx('গ্রাহককে দোকানে ফিরিয়ে আনে', 'Brings customers back to claim it')} checked={smsReady} onChange={setSmsReady} />
-            <SwitchRow icon={<QrCode size={18} aria-hidden="true" />} color="#8FE3D8" label={tx('QR স্ক্যান করে নিজে যোগ দেওয়া', 'Customers join by scanning')} sub={tx('কাউন্টারের QR থেকে সরাসরি কার্ড', 'Get a card straight from the counter QR')} checked={selfJoin} onChange={setSelfJoin} />
-            <div className="flex min-h-16 flex-wrap items-center gap-3 border-t border-line py-2">
-              <span className="flex-[1_1_140px] font-semibold">{tx('গ্রাহকের SMS-এর ভাষা', 'Customer SMS language')}</span>
-              <Segmented label={tx('গ্রাহকের SMS-এর ভাষা', 'Customer SMS language')} value={smsLang} onChange={setSmsLang} options={[{ value: 'bn', label: 'বাংলা' }, { value: 'en', label: 'English' }]} />
+          <Card className="flex items-center gap-4">
+            <BrandIcon size={72} className="shrink-0 rounded-full" />
+            <div className="min-w-0">
+              <h2 className="text-lg font-bold">{tx('চা জয় · ChaJoy', 'ChaJoy · চা জয়')}</h2>
+              <p className="text-sm text-muted">{tx('গ্রাহকের কার্ড, অ্যাপ আর QR পোস্টারে এই লোগো ও নাম থাকে।', 'This logo and name appear on customer cards, in the app and on the QR poster.')}</p>
             </div>
           </Card>
-          <section aria-label={tx('কাউন্টার QR স্ট্যান্ডি', 'Counter QR standee')} className="flex flex-wrap items-center gap-4 rounded-card bg-tangerine p-5 text-navy">
+
+          <section aria-label={tx('কাউন্টার QR পোস্টার', 'Counter QR poster')} className="flex flex-wrap items-center gap-4 rounded-card bg-tangerine p-5 text-navy">
             <div aria-hidden="true" className="flex h-[136px] w-24 shrink-0 flex-col items-center justify-center gap-2 rounded-xl bg-[#97C334] text-navy shadow-[0_8px_18px_rgba(23,23,23,0.25)]">
               <span className="flex size-[60px] items-center justify-center rounded-[10px] bg-white text-navy"><QrCode size={40} aria-hidden="true" /></span>
               <span className="text-[10px] font-extrabold">{tx('স্ক্যান করুন', 'SCAN ME')}</span>
             </div>
             <div className="flex flex-[1_1_160px] flex-col items-start gap-2">
-              <h2 className="text-lg font-bold">{tx('কাউন্টার QR স্ট্যান্ডি', 'Counter QR standee')}</h2>
-              <PreviewBadge />
-              <p className="text-sm">{tx('প্রিন্ট করে প্রতিটি আউটলেটের কাউন্টারে রাখুন', 'Print one for each outlet counter')}</p>
+              <h2 className="text-lg font-bold">{tx('কাউন্টার QR পোস্টার', 'Counter QR poster')}</h2>
+              <p className="text-sm">{tx('গ্রাহক স্ক্যান করলেই চা জয় কার্ড খুলতে পারবেন। প্রিন্ট করে প্রতিটি কাউন্টারে রাখুন।', 'Customers scan it to open their ChaJoy card. Print one for each counter.')}</p>
               <div className="flex flex-wrap gap-2">
-                <button type="button" disabled className="inline-flex min-h-11 cursor-not-allowed items-center gap-1.5 rounded-xl bg-navy px-3.5 font-bold text-white opacity-50"><Download size={16} aria-hidden="true" />A5 PDF</button>
-                <button type="button" disabled className="min-h-11 cursor-not-allowed rounded-xl border-2 border-navy px-3.5 font-bold opacity-50">A4 PDF</button>
+                <ButtonLink href="/standee?size=a5" target="_blank" size="sm" className="bg-navy text-white shadow-none"><Printer size={16} aria-hidden="true" />A5</ButtonLink>
+                <ButtonLink href="/standee?size=a4" target="_blank" size="sm" variant="secondary" className="border-navy bg-transparent text-navy">A4</ButtonLink>
               </div>
             </div>
           </section>
+
           <Card className="px-5 py-2">
             <h2 className="my-3 text-lg font-bold">{tx('নিরাপত্তা', 'Security')}</h2>
             <div className="flex min-h-16 items-center gap-3 border-t border-line py-2">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl text-navy" style={{ background: '#7FD8CE' }}><Shield size={18} aria-hidden="true" /></span>
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl text-navy" style={{ background: '#C5E47D' }}><Shield size={18} aria-hidden="true" /></span>
               <span className="min-w-0 flex-1">
                 <span className="block font-semibold">{tx('দুই ধাপে লগইন', 'Two-step login')}</span>
                 <span className="block text-[13px] text-muted">{tx('ম্যানেজার ও মালিককে PIN-এর পর SMS কোডও দিতে হয়। এটি বন্ধ করা যায় না।', 'Managers and owners enter a code after the PIN. It cannot be switched off.')}</span>
               </span>
-              <Badge tone="ok">{tx('সবসময় চালু', 'Always on')}</Badge>
+              <Badge tone="brand">{tx('সবসময় চালু', 'Always on')}</Badge>
             </div>
             <div className="flex min-h-16 items-center gap-3 border-t border-line py-2">
               <span className="min-w-0 flex-1">

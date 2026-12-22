@@ -97,6 +97,19 @@ async function campaignDtos(tx: Tx, where: Prisma.SmsCampaignWhereInput, take?: 
   }));
 }
 
+/**
+ * Sets the SMS balance to what the gateway account holds (owner only). Campaigns are refused when it is too low, and each
+ * campaign takes from it as it sends. Recorded in the audit log with the old and the new number.
+ */
+export async function setSmsBalance(input: { balance: number; ctx: RequestContext }): Promise<number> {
+  return db().$transaction(async (tx) => {
+    const was = await readBalance(tx);
+    await tx.setting.upsert({ where: { key: BALANCE_KEY }, create: { key: BALANCE_KEY, value: input.balance, updatedById: input.ctx.actor.id }, update: { value: input.balance, updatedById: input.ctx.actor.id } });
+    await writeAudit(tx, input.ctx, { action: 'sms.balance', entityType: 'Setting', entityId: BALANCE_KEY, before: { balance: was }, after: { balance: input.balance } });
+    return input.balance;
+  });
+}
+
 export async function smsOverview(tx: Tx, now: Date): Promise<SmsOverviewDto> {
   const monthStart = new Date(`${dhakaDayKey(now).slice(0, 8)}01T00:00:00+06:00`);
   const [balance, used, campaigns, all, lapsed, ready, birthday] = await Promise.all([

@@ -28,7 +28,7 @@ Requires Node 20+ and a Postgres database (`.env.local`, see `.env.example`). Se
 
 - Customer, mobile-first: `(auth)` (login, setup, no tab bar) and `(customer)` (cards, rewards, offers, outlets, history, notifications, profile), using `customer-shell.tsx`. The bottom/top nav is Card, Rewards, Offers, Outlets, Profile; History is reached from links on the card, rewards and profile pages.
 - Cashier: `cashier/` (scan, customers, today), using `cashier-shell.tsx`. Staff sign in at `staff/login`.
-- Management (ChaJoy staff), web dashboard: `(owner)/owner/*` using `owner-shell.tsx`: Dashboard, Customers, Loyalty card, Offers, Staff, SMS, Settings. Owner and manager only; the shell turns a cashier away and hides pages a role may not open.
+- Management (ChaJoy staff), web dashboard: `(owner)/owner/*` using `owner-shell.tsx`: Dashboard, Customers, Loyalty card, Offers, Staff, SMS, Activity log, Settings. Owner and manager only; the shell turns a cashier away and hides pages a role may not open.
 
 **Backend layering** (`src/app/api/**/route.ts` → `src/server/domain` → Prisma). Route handlers are thin: they are built with `publicRoute` / `customerRoute` / `staffRoute` from `src/server/http.ts`, which do the origin check, authentication, the role's permission, Zod validation of params, query and body, and the uniform error JSON. All rules live in `src/server/domain/*` and take a Prisma client or a transaction. Pure rules (card arithmetic, daily room, undo window, permissions, phone, time) are in `src/lib/domain` and are shared with the apps; request/response shapes and error codes are in `src/lib/contracts`. Add an endpoint by adding a contract, a domain function (with a database test in `tests/db`), and a thin route.
 

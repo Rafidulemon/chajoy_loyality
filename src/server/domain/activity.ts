@@ -100,26 +100,38 @@ export async function customerActivity(tx: Tx, input: { customerId: string; befo
   return { items: page, nextBefore: more && page.length ? page[page.length - 1].at : null };
 }
 
-/** What happened across all customers, for the cashier's Today list and management's recent activity. `branchIds` limits it to those outlets; null means all. */
-export async function recentActivity(tx: Tx, input: { branchIds?: string[] | null; since?: Date; limit: number }): Promise<FeedItemDto[]> {
-  const { branchIds, since, limit } = input;
-  const inRange = since ? { gte: since } : undefined;
+/**
+ * What happened across all customers, for the cashier's Today list, management's recent activity and the activity log.
+ * `branchIds` limits it to those outlets (null means all), `staffId` to one person's work, `before` (inclusive) pages back in
+ * time, and `counterOnly` leaves out manual adjustments, which the activity log shows from the audit log instead.
+ */
+export async function recentActivity(
+  tx: Tx,
+  input: { branchIds?: string[] | null; since?: Date; before?: Date; staffId?: string; counterOnly?: boolean; limit: number },
+): Promise<FeedItemDto[]> {
+  const { branchIds, since, before, staffId, counterOnly, limit } = input;
+  const inRange = since || before ? { ...(since ? { gte: since } : {}), ...(before ? { lte: before } : {}) } : undefined;
 
   const [entries, redeemed, joined] = await Promise.all([
     tx.stampEntry.findMany({
-      where: { ...(branchIds ? { branchId: { in: branchIds } } : {}), ...(inRange ? { createdAt: inRange } : {}) },
+      where: {
+        ...(branchIds ? { branchId: { in: branchIds } } : {}),
+        ...(inRange ? { createdAt: inRange } : {}),
+        ...(staffId ? { staffId } : {}),
+        ...(counterOnly ? { source: { not: 'ADJUSTMENT' as const } } : {}),
+      },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit,
       include: { customer: { select: { id: true, name: true } }, branch: { select: { nameBn: true, nameEn: true } }, staff: { select: { id: true, name: true } }, offer: { select: { titleBn: true, titleEn: true } } },
     }),
     tx.voucher.findMany({
-      where: { redeemedAt: inRange ? { not: null, ...inRange } : { not: null }, ...(branchIds ? { redeemedAtId: { in: branchIds } } : {}) },
+      where: { redeemedAt: inRange ? { not: null, ...inRange } : { not: null }, ...(branchIds ? { redeemedAtId: { in: branchIds } } : {}), ...(staffId ? { redeemedById: staffId } : {}) },
       orderBy: [{ redeemedAt: 'desc' }, { id: 'desc' }],
       take: limit,
       include: { customer: { select: { id: true, name: true } }, redeemedBranch: { select: { nameBn: true, nameEn: true } }, redeemedBy: { select: { id: true, name: true } } },
     }),
     tx.customer.findMany({
-      where: { deletedAt: null, ...(branchIds ? { joinedBranchId: { in: branchIds } } : {}), ...(inRange ? { joinedAt: inRange } : {}) },
+      where: { deletedAt: null, ...(branchIds ? { joinedBranchId: { in: branchIds } } : {}), ...(inRange ? { joinedAt: inRange } : {}), ...(staffId ? { createdById: staffId } : {}) },
       orderBy: { joinedAt: 'desc' },
       take: limit,
       select: { id: true, name: true, joinedAt: true, createdBy: { select: { id: true, name: true } }, joinedBranch: { select: { nameBn: true, nameEn: true } } },

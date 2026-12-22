@@ -5,6 +5,7 @@ import { AlertTriangle, Send } from 'lucide-react';
 import { OwnerHeader } from '@/components/owner-header';
 import { Badge, Button, Card, Chip, Field, Notice, inputClass, type Tone } from '@/components/ui';
 import { ADMIN_KEYS, ALERT_CLASS, dhakaInputNow, dhakaInputToIso, useAdminOffers, useSmsOverview } from '@/lib/api/admin-config';
+import { useCan } from '@/lib/api/admin-customers';
 import { api } from '@/lib/api/client';
 import { errorText } from '@/lib/api/messages';
 import type { SmsAudienceDto, SmsCampaignDto } from '@/lib/contracts/admin';
@@ -15,6 +16,49 @@ import { useI18n, type Text } from '@/lib/i18n';
 import { cn } from '@/lib/cn';
 
 const t = (bn: string, en: string): Text => ({ bn, en });
+
+/**
+ * The owner sets the balance to what the SMS gateway account shows, after buying SMS there. Campaigns are refused when it
+ * is too low, and each one takes from it as it sends.
+ */
+function BalanceEditor({ current, onSaved }: { current: number; onSaved: () => Promise<unknown> }) {
+  const { tx, l } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<Text | null>(null);
+  if (!open)
+    return (
+      <Button variant="secondary" size="sm" className="self-start" onClick={() => { setValue(String(current)); setProblem(null); setOpen(true); }}>
+        {tx('ব্যালেন্স সেট করুন', 'Set balance')}
+      </Button>
+    );
+  const save = async () => {
+    const balance = Number(value.replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d))));
+    if (!Number.isInteger(balance) || balance < 0) return setProblem(t('০ বা তার বেশি একটি পূর্ণ সংখ্যা লিখুন', 'Enter a whole number, 0 or more'));
+    setBusy(true);
+    setProblem(null);
+    try {
+      await api.put('/api/admin/sms/balance', { balance });
+      await onSaved();
+      setOpen(false);
+    } catch (e) {
+      setProblem(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); void save(); }} className="flex flex-wrap items-end gap-2">
+      <Field id="sms-balance" label={tx('গেটওয়েতে কতটি SMS আছে', 'SMS in your gateway account')}>
+        <input id="sms-balance" inputMode="numeric" value={value} onChange={(e) => { setValue(e.target.value); setProblem(null); }} className={`${inputClass} w-[160px]`} />
+      </Field>
+      <Button type="submit" size="sm" disabled={busy}>{busy ? tx('সেভ হচ্ছে…', 'Saving…') : tx('সেভ করুন', 'Save')}</Button>
+      <Button type="button" variant="secondary" size="sm" onClick={() => setOpen(false)} disabled={busy}>{tx('বাতিল', 'Cancel')}</Button>
+      {problem && <p role="alert" className="basis-full text-[13px] font-semibold text-danger">{l(problem)}</p>}
+    </form>
+  );
+}
 
 const AUDIENCES: { id: SmsAudienceDto; label: Text }[] = [
   { id: 'all', label: t('সব গ্রাহক', 'All customers') },
@@ -76,6 +120,7 @@ function CampaignItem({ c }: { c: SmsCampaignDto }) {
 export default function SmsPage() {
   const { tx, l, n } = useI18n();
   const { data: overview, error, mutate } = useSmsOverview();
+  const can = useCan();
   const [audience, setAudience] = useState<SmsAudienceDto>('lapsed');
   const [when, setWhen] = useState<'now' | 'later'>('now');
   const [at, setAt] = useState('');
@@ -284,6 +329,7 @@ export default function SmsPage() {
             </div>
             <div aria-hidden="true" className="h-3 overflow-hidden rounded-full bg-surface"><div className="h-3 rounded-full bg-sky" style={{ width: `${leftShare}%` }} /></div>
             {overview && <p className="text-[13px] text-muted">{tx(`এই মাসে ${n(overview.usedThisMonth)}টি SMS খরচ হয়েছে।`, `${n(overview.usedThisMonth)} SMS used this month.`)}</p>}
+            {overview && can('sms.balance') && <BalanceEditor current={overview.balance} onSaved={() => mutate()} />}
             <p className="text-[13px] text-muted">{tx('প্রতিটি প্রাপকের জন্য মেসেজের প্রতি অংশে ১টি SMS লাগে। বাংলা অক্ষর থাকলে এক অংশে ৭০ অক্ষর, ইংরেজিতে ১৬০।', 'Each recipient uses 1 SMS for every part of the message. With Bangla letters a part is 70 characters, in English 160.')}</p>
           </section>
           <Card>

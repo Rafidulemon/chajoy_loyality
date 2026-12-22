@@ -108,14 +108,14 @@ describe('permissions (MG-22)', () => {
   });
 
   it('keeps manual adjustments, offers and SMS from cashiers', () => {
-    for (const p of ['stamps.adjust', 'offers.manage', 'sms.send', 'customers.list', 'dashboard.view', 'limit.override'] as const) {
+    for (const p of ['stamps.adjust', 'offers.manage', 'sms.send', 'customers.list', 'dashboard.view', 'limit.override', 'audit.view'] as const) {
       expect(can('CASHIER', p)).toBe(false);
       expect(can('MANAGER', p)).toBe(true);
     }
   });
 
   it('keeps program rules, staff, outlets and exports for the owner only', () => {
-    for (const p of ['program.edit', 'staff.manage', 'outlets.manage', 'customers.export', 'audit.view'] as const) {
+    for (const p of ['program.edit', 'staff.manage', 'outlets.manage', 'customers.export', 'sms.balance'] as const) {
       expect(can('MANAGER', p)).toBe(false);
       expect(can('OWNER', p)).toBe(true);
     }

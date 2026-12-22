@@ -62,7 +62,7 @@ Customers sign in at `/login`, staff at `/staff/login`. The code and PIN are in 
 |---|---|---|
 | Customer (mobile-first) | `/login` | Sign-in (phone and code) → Profile setup → My card with a rotating QR → Card details → Rewards (vouchers) → Offers → Outlets → History → Notifications → Profile (language, theme, offer SMS, push notifications) |
 | Cashier | `/cashier/scan` | Scan the member QR (camera, where the browser supports it) or search by number or name, add a new customer, redeem a voucher by code → Add stamps (with undo and the daily limit) or give a reward → Customers → Today |
-| Management (web) | `/owner` | Dashboard → Customers (groups, search, export CSV) → Customer detail (adjust stamps, notes) → Loyalty card setup → Offers → SMS campaigns → Staff → Settings (outlets and opening hours) |
+| Management (web) | `/owner` | Dashboard → Customers (groups, search, export CSV) → Customer detail (adjust stamps, notes) → Loyalty card setup → Offers → SMS campaigns → Staff → Activity log (counter work and management changes) → Settings (add and edit outlets, counter QR poster) |
 
 **Try the live link.** The apps are three views of one database, so you can watch them agree:
 
@@ -70,7 +70,8 @@ Customers sign in at `/login`, staff at `/staff/login`. The code and PIN are in 
 - `/owner/offers` plus the customer's `/offers`: publish, edit or pause an offer and the customer's offers bar follows.
 - `/owner/program`: change the card name or colour, the reward items or the rules and every screen redraws. Lowering the stamps per card completes the cards of customers who already have enough (the screen shows how many first), and the cashier screen enforces the daily limit.
 - `/owner/customers/…`: adjusting a customer's stamps by hand (with a reason) changes their card and is recorded in the ledger and the audit log.
-- `/owner/settings`: change an outlet's opening hours and the customer's Outlets page shows open or closed to match.
+- `/owner/settings`: add an outlet or edit one (names, addresses, map pin from a pasted Google Maps link, opening hours); the customer's Outlets page follows within a minute. The counter QR poster prints from here (`/standee?size=a5|a4`).
+- `/owner/activity`: every stamp, undo, reward and new customer at the counter, and every change made in management, by day. The owner can narrow it to one outlet or one staff member; a manager sees their own outlets and their own changes.
 
 Every screen supports **বাংলা / English** and **light / dark** (top-right switches). Both choices are saved in cookies, so they stay the same on every page and render on the server without flicker. All layouts work from 360px phones to large desktops.
 
@@ -195,7 +196,9 @@ Known limits:
 - Stamp expiry (BR-06) and the minimum purchase are shown but not enforced: the cashier decides that a purchase qualifies.
 - A manager who works at several outlets signs in at the first one, and the owner at the main outlet. There is no outlet switcher yet.
 - Camera scanning needs a browser that has the `BarcodeDetector` API (Chrome on Android, for example) and otherwise falls back to searching by number.
-- The brand profile, customer-experience switches and QR standee on the Settings screen are drawn but not saved (they are marked "Preview only"). Adding an outlet is not built; opening hours can be edited.
+- An outlet cannot be closed for good or made the main outlet from the app yet; staff can be switched on or off but not renamed, given another role or moved to another outlet.
+- "Double stamp" offers are shown to customers, but the counter does not double the stamps by itself yet.
+- The SMS balance is a number the owner keeps in step with the gateway account (SMS screen → Set balance); it is not read from the gateway.
 - The management dashboard's customer totals count every customer, even when a manager's figures are limited to their outlets.
 
 ## Brand tokens

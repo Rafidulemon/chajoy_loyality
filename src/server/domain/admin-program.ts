@@ -71,7 +71,6 @@ export async function saveProgram(input: { patch: ProgramSave; ctx: RequestConte
         welcomeBonus: patch.welcome,
         cardColor: patch.color,
         version: { increment: 1 },
-        updatedById: ctx.actor.type === 'STAFF' ? ctx.actor.id : null,
       },
     });
 

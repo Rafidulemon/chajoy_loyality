@@ -155,7 +155,9 @@ describe('staff sign-in (CA-18, MG-21)', () => {
     await expect(loginWithPin({ phone: cashier.phone, pin: PIN, ...meta })).resolves.toEqual({ status: 'ok', staffId: cashier.id });
     const session = await readStaffSession();
     expect(session).toMatchObject({ branchId: branch.id, allowedBranchIds: [branch.id], staff: { id: cashier.id, role: 'CASHIER' } });
-    expect((await db().staff.findUniqueOrThrow({ where: { id: cashier.id } })).lastLoginAt).not.toBeNull();
+    // The sign-in is a Session row, and the person shows as seen just now.
+    expect(await db().session.count({ where: { staffId: cashier.id, revokedAt: null } })).toBe(1);
+    expect((await db().staff.findUniqueOrThrow({ where: { id: cashier.id } })).lastSeenAt).not.toBeNull();
   });
 
   it('says the same thing for a wrong PIN, an unknown number and a switched-off account', async () => {

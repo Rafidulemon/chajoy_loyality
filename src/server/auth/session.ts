@@ -69,7 +69,7 @@ export async function startStaffSession(staffId: string, branchId: string | null
       userAgent: meta.userAgent?.slice(0, 300),
     },
   });
-  await db().staff.update({ where: { id: staffId }, data: { lastLoginAt: now, lastSeenAt: now } });
+  await db().staff.update({ where: { id: staffId }, data: { lastSeenAt: now } });
   await setCookie('staff', token, maxAge);
 }
 

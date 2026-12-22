@@ -6,6 +6,9 @@
 //  - Money is whole taka (Int). Text shown to customers is kept as Bn / En column pairs.
 //  - `StampEntry` (the stamp ledger) and `AuditLog` are append-only: triggers in the `invariants`
 //    migration reject UPDATE and DELETE. Corrections are new entries that point at the old one.
+//  - Who changed something in management is recorded once, in AuditLog, not as "updatedBy" / "createdBy"
+//    columns on the rows themselves. Counter work names its staff member on the ledger row.
+//  - Sign-in rows (OtpChallenge, Session) are short lived and purged by /api/cron/cleanup.
 //  - Rules Prisma cannot express (CHECK constraints, partial indexes, the triggers, the default
 //    program row) live in prisma/migrations/*_invariants/migration.sql.
 //  - Business rules are numbered BR-xx and requirements CA-xx / MG-xx in the business documentation.
@@ -118,7 +121,7 @@ model Branch {
   nameEn      String
   addressBn   String
   addressEn   String
-  /// Approximate coordinates, only used to sort outlets by distance. ChaJoy supplies the real ones (D-06).
+  /// The outlet's Google Maps pin: sorts outlets by distance and is where Directions leads.
   latitude    Float
   longitude   Float
   /// Opening and closing time in minutes after midnight, Asia/Dhaka (BR-26).
@@ -145,7 +148,7 @@ model Branch {
 
 /// The loyalty program management sets up. There is exactly one row (id = 1, enforced by a CHECK).
 /// A change applies to every customer and outlet at once (BR-12); `version` is bumped on every save so two
-/// people editing at the same time cannot overwrite each other. Every change is also written to AuditLog.
+/// people editing at the same time cannot overwrite each other. Who changed what is in AuditLog ("program.update").
 model Program {
   id             Int      @id @default(1)
   /// Shown on the card under the brand name.
@@ -167,9 +170,6 @@ model Program {
   cardColor      String
   version        Int      @default(1)
   updatedAt      DateTime @updatedAt @db.Timestamptz(3)
-  updatedById    String?  @db.Uuid
-
-  updatedBy Staff? @relation("ProgramEditor", fields: [updatedById], references: [id], onDelete: SetNull)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -203,8 +203,8 @@ model Customer {
   createdAt          DateTime    @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime    @updatedAt @db.Timestamptz(3)
 
-  createdBy     Staff?         @relation("CustomerAddedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  joinedBranch  Branch?        @relation("CustomerJoinedAt", fields: [joinedBranchId], references: [id], onDelete: SetNull)
+  createdBy     Staff?             @relation("CustomerAddedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  joinedBranch  Branch?            @relation("CustomerJoinedAt", fields: [joinedBranchId], references: [id], onDelete: SetNull)
   card          Card?
   stampEntries  StampEntry[]
   vouchers      Voucher[]
@@ -215,7 +215,6 @@ model Customer {
   pushDevices   PushSubscription[]
   smsMessages   SmsMessage[]
 
-  @@index([name])
   @@index([joinedAt(sort: Desc)])
   @@index([joinedBranchId])
 }
@@ -234,7 +233,7 @@ model Staff {
   failedPinAttempts Int       @default(0)
   /// Sign-in and manager-override approvals are refused until then (after too many wrong PINs).
   lockedUntil       DateTime? @db.Timestamptz(3)
-  lastLoginAt       DateTime? @db.Timestamptz(3)
+  /// Last request from any of this person's sessions (shown on the Staff screen). Each sign-in is a Session row.
   lastSeenAt        DateTime? @db.Timestamptz(3)
   createdAt         DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime  @updatedAt @db.Timestamptz(3)
@@ -245,9 +244,6 @@ model Staff {
   stampEntries   StampEntry[]   @relation("StampEntryActor")
   overrides      StampEntry[]   @relation("StampEntryOverride")
   redemptions    Voucher[]      @relation("VoucherRedeemer")
-  offers         Offer[]
-  programEdits   Program[]      @relation("ProgramEditor")
-  campaigns      SmsCampaign[]
   sessions       Session[]
   otpChallenges  OtpChallenge[]
 
@@ -354,36 +350,37 @@ model Visit {
 /// Title and items are copied at issue time so a later program change does not alter it (BR-14).
 /// Whether it is ready, used or expired is worked out from redeemedAt and expiresAt, never stored.
 model Voucher {
-  id             String        @id @default(uuid(7)) @db.Uuid
+  id               String        @id @default(uuid(7)) @db.Uuid
   /// What the customer shows and the cashier types, "CJ-XXXX-XXXX".
-  code           String        @unique
-  customerId     String        @db.Uuid
-  source         VoucherSource
-  offerId        String?       @db.Uuid
+  code             String        @unique
+  customerId       String        @db.Uuid
+  source           VoucherSource
+  offerId          String?       @db.Uuid
   /// The stamp entry that filled the card (card rewards).
-  triggerEntryId String?       @db.Uuid
+  triggerEntryId   String?       @db.Uuid
   /// Stamps this card used up when it filled, that is Program.stampsRequired at that moment (card rewards).
-  stampsConsumed Int?
-  titleBn        String
-  titleEn        String
-  sourceBn       String
-  sourceEn       String
+  stampsConsumed   Int?
+  titleBn          String
+  titleEn          String
+  sourceBn         String
+  sourceEn         String
   /// The items the customer chooses from at the counter, [{ "id", "nameBn", "nameEn" }]. Empty when there is no choice (BR-09).
-  choices        Json          @default("[]")
-  issuedAt       DateTime      @default(now()) @db.Timestamptz(3)
-  expiresAt      DateTime      @db.Timestamptz(3)
-  redeemedAt     DateTime?     @db.Timestamptz(3)
-  redeemedById   String?       @db.Uuid
-  redeemedAtId   String?       @db.Uuid
-  chosenItemId   String?
-  chosenItemBn   String?
-  chosenItemEn   String?
+  choices          Json          @default("[]")
+  issuedAt         DateTime      @default(now()) @db.Timestamptz(3)
+  expiresAt        DateTime      @db.Timestamptz(3)
+  redeemedAt       DateTime?     @db.Timestamptz(3)
+  redeemedById     String?       @db.Uuid
+  /// The outlet where it was redeemed.
+  redeemedBranchId String?       @db.Uuid
+  chosenItemId     String?
+  chosenItemBn     String?
+  chosenItemEn     String?
 
   customer       Customer    @relation(fields: [customerId], references: [id], onDelete: Restrict)
   offer          Offer?      @relation(fields: [offerId], references: [id], onDelete: Restrict)
   triggerEntry   StampEntry? @relation(fields: [triggerEntryId], references: [id], onDelete: Restrict)
   redeemedBy     Staff?      @relation("VoucherRedeemer", fields: [redeemedById], references: [id], onDelete: Restrict)
-  redeemedBranch Branch?     @relation("VoucherRedeemedAt", fields: [redeemedAtId], references: [id], onDelete: Restrict)
+  redeemedBranch Branch?     @relation("VoucherRedeemedAt", fields: [redeemedBranchId], references: [id], onDelete: Restrict)
   claim          OfferClaim?
 
   @@index([customerId, issuedAt(sort: Desc)])
@@ -419,13 +416,11 @@ model Offer {
   startsAt    DateTime    @default(now()) @db.Timestamptz(3)
   /// Null for an offer with no end date. After this moment the offer is no longer shown (BR-19).
   endsAt      DateTime?   @db.Timestamptz(3)
-  createdById String?     @db.Uuid
   createdAt   DateTime    @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime    @updatedAt @db.Timestamptz(3)
   /// Deleted offers disappear at once but stay in the database for claims and vouchers that point at them.
   deletedAt   DateTime?   @db.Timestamptz(3)
 
-  createdBy    Staff?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
   claims       OfferClaim[]
   stampEntries StampEntry[]
   vouchers     Voucher[]
@@ -582,13 +577,11 @@ model SmsCampaign {
   scheduledAt DateTime?         @db.Timestamptz(3)
   sentAt      DateTime?         @db.Timestamptz(3)
   offerId     String?           @db.Uuid
-  createdById String?           @db.Uuid
   createdAt   DateTime          @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime          @updatedAt @db.Timestamptz(3)
 
-  offer     Offer?       @relation(fields: [offerId], references: [id], onDelete: SetNull)
-  createdBy Staff?       @relation(fields: [createdById], references: [id], onDelete: SetNull)
-  messages  SmsMessage[]
+  offer    Offer?       @relation(fields: [offerId], references: [id], onDelete: SetNull)
+  messages SmsMessage[]
 
   @@index([createdAt(sort: Desc)])
 }
@@ -611,9 +604,9 @@ model SmsMessage {
 }
 
 /// Small key / value settings that are not part of the loyalty program, such as the SMS balance (BR-24).
+/// Changes are recorded in AuditLog ("sms.balance").
 model Setting {
-  key         String   @id
-  value       Json
-  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
-  updatedById String?  @db.Uuid
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 }

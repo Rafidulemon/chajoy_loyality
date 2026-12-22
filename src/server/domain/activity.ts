@@ -125,7 +125,7 @@ export async function recentActivity(
       include: { customer: { select: { id: true, name: true } }, branch: { select: { nameBn: true, nameEn: true } }, staff: { select: { id: true, name: true } }, offer: { select: { titleBn: true, titleEn: true } } },
     }),
     tx.voucher.findMany({
-      where: { redeemedAt: inRange ? { not: null, ...inRange } : { not: null }, ...(branchIds ? { redeemedAtId: { in: branchIds } } : {}), ...(staffId ? { redeemedById: staffId } : {}) },
+      where: { redeemedAt: inRange ? { not: null, ...inRange } : { not: null }, ...(branchIds ? { redeemedBranchId: { in: branchIds } } : {}), ...(staffId ? { redeemedById: staffId } : {}) },
       orderBy: [{ redeemedAt: 'desc' }, { id: 'desc' }],
       take: limit,
       include: { customer: { select: { id: true, name: true } }, redeemedBranch: { select: { nameBn: true, nameEn: true } }, redeemedBy: { select: { id: true, name: true } } },
@@ -206,7 +206,7 @@ export async function dayCounters(tx: Tx, input: { branchId: string | null; at: 
   const [given, cancelled, rewards, newCustomers] = await Promise.all([
     tx.stampEntry.aggregate({ _sum: { count: true }, where: { source: 'PURCHASE', count: { gt: 0 }, createdAt: { gte: start, lt: end }, ...branch } }),
     tx.stampEntry.aggregate({ _sum: { count: true }, where: { source: 'PURCHASE', count: { lt: 0 }, createdAt: { gte: start, lt: end }, ...branch } }),
-    tx.voucher.count({ where: { redeemedAt: { gte: start, lt: end }, ...(input.branchId ? { redeemedAtId: input.branchId } : {}) } }),
+    tx.voucher.count({ where: { redeemedAt: { gte: start, lt: end }, ...(input.branchId ? { redeemedBranchId: input.branchId } : {}) } }),
     tx.customer.count({ where: { deletedAt: null, joinedAt: { gte: start, lt: end }, ...(input.branchId ? { joinedBranchId: input.branchId } : {}) } }),
   ]);
   return {

@@ -38,6 +38,7 @@ Requires Node 20+ and a Postgres database (`.env.local`, see `.env.example`). Se
 - Inside `db().$transaction` never run queries concurrently (no `Promise.all` on `tx`): there is one connection and the pg driver deprecates it. `Promise.all` is fine on `db()` outside a transaction.
 - Stamp requests carry an idempotency key; vouchers snapshot title and items when issued; voucher redemption is an atomic compare-and-swap; "ready/used/expired" is derived, never stored.
 - All "days" are Asia/Dhaka calendar days (`src/lib/domain/time.ts`).
+- Who changed something in management is recorded once, in `AuditLog` (`writeAudit`), not in `createdBy`/`updatedBy` columns. Counter work names its staff member on the ledger row. Sign-in rows (`OtpChallenge`, `Session`) are purged daily by `/api/cron/cleanup`.
 - Never log secrets, codes, PINs, tokens or full phone numbers. Error messages name variables, never values.
 
 **Auth.** Customers: phone + 6-digit code. Staff: phone + 6-digit PIN, and managers and owners add a one-time code. Sessions are opaque tokens (stored hashed) in httpOnly cookies `cj_c` / `cj_s` (`__Host-` prefixed in production). `src/middleware.ts` only checks the cookie exists; every API call checks the session for real, and a 401 sends the app to sign-in (`src/lib/api/client.ts`). Code requests are rate limited (30 s apart, 5 an hour per number), so a script should keep its session. `OTP_MODE=fixed` and `SMS_PROVIDER=console` are development only and refused in production.

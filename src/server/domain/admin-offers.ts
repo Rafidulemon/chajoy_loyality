@@ -53,7 +53,7 @@ function offerColumns(data: OfferSave, at: Date) {
 export async function createOffer(input: { data: OfferSave; ctx: RequestContext; at?: Date }): Promise<AdminOfferDto> {
   const at = input.at ?? new Date();
   return db().$transaction(async (tx) => {
-    const offer = await tx.offer.create({ data: { ...offerColumns(input.data, at), status: 'LIVE', startsAt: at, createdById: input.ctx.actor.id } });
+    const offer = await tx.offer.create({ data: { ...offerColumns(input.data, at), status: 'LIVE', startsAt: at } });
     const dto = await oneOffer(tx, offer.id);
     await writeAudit(tx, input.ctx, { action: 'offer.create', entityType: 'Offer', entityId: offer.id, after: dto as unknown as Record<string, never>, at });
     return dto;

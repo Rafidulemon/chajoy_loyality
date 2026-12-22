@@ -37,7 +37,7 @@ describe('giving a reward (BR-08 to BR-11, CA-11, CA-12)', () => {
     const { customer, voucher } = await customerWithVoucher();
     const result = await redeemVoucher({ voucherId: voucher.id, itemId: 'milkshake', actor: actor(), at: at(5) });
 
-    expect(result.voucher).toMatchObject({ redeemedById: cashier.id, redeemedAtId: branch.id, chosenItemId: 'milkshake', chosenItemEn: 'Milkshake' });
+    expect(result.voucher).toMatchObject({ redeemedById: cashier.id, redeemedBranchId: branch.id, chosenItemId: 'milkshake', chosenItemEn: 'Milkshake' });
     expect(result.voucher.redeemedAt).toEqual(at(5));
     expect(await db().notification.count({ where: { customerId: customer.id, kind: 'REWARD_REDEEMED' } })).toBe(1);
     expect((await cardOf(customer.id)).visits).toBe(1); // already counted for this outlet and day by the stamps

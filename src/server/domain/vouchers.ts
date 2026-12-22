@@ -56,7 +56,7 @@ export async function redeemVoucher(input: { voucherId: string; itemId?: string 
       data: {
         redeemedAt: at,
         redeemedById: input.actor.id,
-        redeemedAtId: input.actor.branchId,
+        redeemedBranchId: input.actor.branchId,
         chosenItemId: chosen?.id ?? null,
         chosenItemBn: chosen?.nameBn ?? null,
         chosenItemEn: chosen?.nameEn ?? null,

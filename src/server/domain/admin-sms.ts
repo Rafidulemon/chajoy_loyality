@@ -104,7 +104,7 @@ async function campaignDtos(tx: Tx, where: Prisma.SmsCampaignWhereInput, take?: 
 export async function setSmsBalance(input: { balance: number; ctx: RequestContext }): Promise<number> {
   return db().$transaction(async (tx) => {
     const was = await readBalance(tx);
-    await tx.setting.upsert({ where: { key: BALANCE_KEY }, create: { key: BALANCE_KEY, value: input.balance, updatedById: input.ctx.actor.id }, update: { value: input.balance, updatedById: input.ctx.actor.id } });
+    await tx.setting.upsert({ where: { key: BALANCE_KEY }, create: { key: BALANCE_KEY, value: input.balance }, update: { value: input.balance } });
     await writeAudit(tx, input.ctx, { action: 'sms.balance', entityType: 'Setting', entityId: BALANCE_KEY, before: { balance: was }, after: { balance: input.balance } });
     return input.balance;
   });
@@ -159,7 +159,6 @@ export async function createCampaign(input: { data: SmsCampaignCreate; ctx: Requ
         status: scheduledAt ? 'SCHEDULED' : 'SENDING',
         scheduledAt,
         offerId: data.offerId ?? null,
-        createdById: input.ctx.actor.id,
       },
     });
     await tx.smsMessage.createMany({ data: recipients.map((r) => ({ campaignId: campaign.id, customerId: r.id })) });

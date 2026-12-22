@@ -33,7 +33,7 @@ Everything secret lives in `.env.local` (git-ignored). The server checks it on f
 | `DEV_OTP_CODE` | The 6-digit code accepted in `fixed` mode. |
 | `SMS_PROVIDER` | `console` prints messages on the server instead of sending them. The only provider so far, and refused in production (see Before going live). |
 | `SEED_STAFF_PIN` | The 6-digit PIN the seed gives every demo staff account. |
-| `CRON_SECRET` | Lets the scheduler call `/api/cron/sms`. Without it that route is off. |
+| `CRON_SECRET` | Lets the scheduler call `/api/cron/sms` and `/api/cron/cleanup`. Without it those routes are off. |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Web push (notifications on customers' phones). All three or none: make a pair with `npm run push:keys` and use a real contact for the subject (`mailto:` or `https://`). Without them the push switch is hidden. |
 | `DB_POOL_MAX` | Connections per server instance (default 5). |
 | `NEXT_PUBLIC_APP_NAME` | Shown in the page title. |
@@ -129,7 +129,7 @@ A customer can turn on notifications for a browser or phone on the Profile scree
 | Customer | `/api/me`, `/api/me/wallet`, `/api/me/version`, `/api/me/qr`, `/api/me/history`, `/api/me/notifications`, `/api/me/offers/[id]/claim`, `/api/me/delete`; push: `/api/me/push` (GET status, PUT subscribe), `/api/me/push/unsubscribe`, `/api/me/push/test` |
 | Cashier | `/api/cashier/me`, `/scan`, `/customers` (search, add), `/customers/[id]`, `/stamps`, `/stamps/[id]/undo`, `/vouchers/lookup`, `/vouchers/[id]/redeem`, `/today`; `POST /api/staff/pin` (change own PIN) |
 | Management | `/api/admin/dashboard`, `/customers` (+ `[id]`, `activity`, `adjust`, `note`, `export`), `/program` (+ `impact`), `/offers` (+ `[id]`, `status`), `/staff` (+ `[id]`, `reset-pin`), `/sms` (+ `campaigns`, `send`), `/branches` (+ `[id]`) |
-| Scheduler | `GET/POST /api/cron/sms` (needs `CRON_SECRET`) |
+| Scheduler | `GET/POST /api/cron/sms` every few minutes, `GET/POST /api/cron/cleanup` daily (both need `CRON_SECRET`) |
 
 ## Project structure
 
@@ -187,7 +187,7 @@ npm run push:keys             # make a VAPID key pair for web push
 1. **Connect an SMS gateway.** Sign-in codes and campaigns go through one interface (`SmsProvider` in `src/server/sms.ts`); write one adapter for the contracted gateway (Alpha SMS, SSL Wireless or BulkSMSBD). Until then production refuses `SMS_PROVIDER=console`, and `OTP_MODE=fixed` and `DEV_OTP_CODE` are refused in production on purpose.
 2. **Create the first owner:** `npm run db:create-owner -- --phone … --name …`. The demo seed makes no accounts in production. The PIN is printed once; the owner should change it.
 3. **Set the secrets** in the host's environment: `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `AUTH_SECRET`, `APP_ORIGIN` (the HTTPS origin; the production cookies are `Secure`), `CRON_SECRET`, and, for push notifications, a new `npm run push:keys` pair with a real `VAPID_SUBJECT` (not the development keys). Push needs HTTPS.
-4. **Schedule `/api/cron/sms`** every few minutes with `Authorization: Bearer <CRON_SECRET>`, from any scheduler (Vercel Cron on a plan that allows minute-level schedules, GitHub Actions, cron-job.org), so scheduled campaigns go out and half-sent ones finish.
+4. **Schedule `/api/cron/sms`** every few minutes with `Authorization: Bearer <CRON_SECRET>`, from any scheduler (Vercel Cron on a plan that allows minute-level schedules, GitHub Actions, cron-job.org), so scheduled campaigns go out and half-sent ones finish. Schedule `/api/cron/cleanup` once a day too: it deletes one-time codes a day after they expire and sessions 30 days after they expire or are signed out.
 5. **Run `npm run db:deploy`** on the production database, and keep Neon's backups on.
 6. **Add edge rate limiting** (for example Vercel Firewall) on `/api/auth/*`. The app limits sign-in codes per number and per IP and locks a staff account after five wrong PINs, but a flood of requests is best stopped before it reaches the app.
 7. **Set the real opening hours** in Settings: every outlet starts at 11 am to 11 pm. Outlet names, addresses and coordinates come from Google Maps (December 2026) in `src/lib/data.ts`; check them with ChaJoy, and after changing that file run the seed with `SEED_OUTLETS=refresh`.

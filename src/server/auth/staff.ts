@@ -1,82 +1,81 @@
 import 'server-only';
 import { db } from '../db';
 import { fail } from '../errors';
-import { hashPin, verifyPin } from '../crypto';
+import { hashPassword, verifyPassword } from '../crypto';
 import { log, maskPhone } from '../log';
-import { isWeakPin } from '@/lib/domain/pin';
-import type { StaffRole } from '@/lib/domain/permissions';
+import { needsSignInCode, seesAllOutlets, type StaffRole } from '@/lib/domain/permissions';
 import type { StaffActor } from '../domain/stamps';
 import { consumeOtp, issueOtp } from './otp';
+import { assertGoodPassword, assertNotLocked, LOCK_MS, MAX_FAILURES } from './password';
 import { startStaffSession } from './session';
 
 /**
  * Staff sign-in (CA-18, MG-21).
  *
- * - A cashier signs in with phone number and a 6-digit PIN, and works at the one outlet they belong to.
- * - A manager or owner signs in with phone number and PIN, then confirms a code sent by SMS (two steps).
- * - Five wrong PINs lock the account for 15 minutes. The answer to a wrong number and a wrong PIN is the same, and takes about as long.
- * - The same PIN check approves a manager override for a cashier at the counter (BR-02); wrong tries count the same way.
+ * - A cashier signs in with phone number and password, and works at the one outlet they belong to.
+ * - Everyone else signs in with phone number and password, then confirms a code sent by SMS (two steps).
+ * - Whoever adds an account chooses its first password. It only opens the door: until the person has set their own, every
+ *   other request is refused (guard.ts).
+ * - Five wrong passwords lock the account for 15 minutes. The answer to a wrong number and a wrong password is the same, and takes about as long.
+ * - The same password check approves a manager override for a cashier at the counter (BR-02); wrong tries count the same way.
  */
 
-const MAX_PIN_FAILURES = 5;
-const LOCK_MINUTES = 15;
-
 type StaffWithBranches = { id: string; role: StaffRole; active: boolean; branches: { branchId: string }[] };
+/** `remember`: "Remember me on this device" was ticked, see startStaffSession. */
+type SignInOptions = { branchId?: string; remember?: boolean; ipHash: string | null; userAgent: string | null; now?: Date };
 
 export type StaffLoginResult = { status: 'ok'; staffId: string } | { status: 'otp_required'; challengeId: string; expiresInSec: number; resendAfterSec: number };
 
-export async function loginWithPin(input: { phone: string; pin: string; branchId?: string; ipHash: string | null; userAgent: string | null; now?: Date }): Promise<StaffLoginResult> {
+export async function loginWithPassword(input: { phone: string; password: string } & SignInOptions): Promise<StaffLoginResult> {
   const now = input.now ?? new Date();
   const staff = await db().staff.findUnique({ where: { phone: input.phone }, include: { branches: { select: { branchId: true } } } });
 
   if (!staff || !staff.active) {
-    await verifyPin(input.pin, null); // same cost as a real check
-    throw fail.unprocessable('INVALID_CREDENTIALS', 'Wrong phone number or PIN');
+    await verifyPassword(input.password, null); // same cost as a real check
+    throw fail.unprocessable('INVALID_CREDENTIALS', 'Wrong phone number or password');
   }
-  if (staff.lockedUntil && staff.lockedUntil > now) {
-    throw fail.rateLimited('ACCOUNT_LOCKED', Math.ceil((staff.lockedUntil.getTime() - now.getTime()) / 1000), 'Too many wrong PINs. Try again later');
-  }
+  assertNotLocked(staff.lockedUntil, now);
 
-  if (!(await verifyPin(input.pin, staff.pinHash))) {
-    await recordPinFailure(staff.id, now);
+  if (!(await verifyPassword(input.password, staff.passwordHash))) {
+    await recordFailure(staff.id, now);
     log.warn('staff.login_failed', { to: maskPhone(input.phone) });
-    throw fail.unprocessable('INVALID_CREDENTIALS', 'Wrong phone number or PIN');
+    throw fail.unprocessable('INVALID_CREDENTIALS', 'Wrong phone number or password');
   }
-  if (staff.failedPinAttempts > 0) await db().staff.update({ where: { id: staff.id }, data: { failedPinAttempts: 0 } });
+  if (staff.failedLogins > 0) await db().staff.update({ where: { id: staff.id }, data: { failedLogins: 0 } });
 
   // Fail early on a bad outlet choice, before a code is sent.
   await resolveBranch(staff, input.branchId);
 
-  if (staff.role === 'CASHIER') {
-    await openStaffSession(staff, input.branchId, { ipHash: input.ipHash, userAgent: input.userAgent }, now);
+  if (!needsSignInCode(staff.role)) {
+    await openStaffSession(staff, input, now);
     return { status: 'ok', staffId: staff.id };
   }
   const otp = await issueOtp({ purpose: 'STAFF_LOGIN', phone: staff.phone, staffId: staff.id, ipHash: input.ipHash, now });
   return { status: 'otp_required', ...otp };
 }
 
-/** The second step for managers and owners. */
-export async function completeStaffLogin(input: { challengeId: string; code: string; branchId?: string; ipHash: string | null; userAgent: string | null; now?: Date }): Promise<{ staffId: string }> {
+/** The second step, for everyone but cashiers. */
+export async function completeStaffLogin(input: { challengeId: string; code: string } & SignInOptions): Promise<{ staffId: string }> {
   const now = input.now ?? new Date();
   const { staffId } = await consumeOtp({ purpose: 'STAFF_LOGIN', challengeId: input.challengeId, code: input.code, now });
   const staff = staffId ? await db().staff.findUnique({ where: { id: staffId }, include: { branches: { select: { branchId: true } } } }) : null;
   if (!staff || !staff.active) throw fail.unprocessable('INVALID_CREDENTIALS', 'This account cannot sign in');
-  await openStaffSession(staff, input.branchId, { ipHash: input.ipHash, userAgent: input.userAgent }, now);
+  await openStaffSession(staff, input, now);
   return { staffId: staff.id };
 }
 
-async function openStaffSession(staff: StaffWithBranches, requestedBranchId: string | undefined, meta: { ipHash: string | null; userAgent: string | null }, now: Date) {
-  const branchId = await resolveBranch(staff, requestedBranchId);
-  await startStaffSession(staff.id, branchId, meta, now);
+async function openStaffSession(staff: StaffWithBranches, options: SignInOptions, now: Date) {
+  const branchId = await resolveBranch(staff, options.branchId);
+  await startStaffSession(staff.id, branchId, { ipHash: options.ipHash, userAgent: options.userAgent }, { remember: options.remember, now });
 }
 
 /**
- * The outlet a session works at. A cashier is tied to their own. A manager picks among theirs. An owner may pick any
- * active outlet and defaults to the main one. Stamps and rewards are recorded against it, so it must be real.
+ * The outlet a session works at. A cashier is tied to their own. A manager or branch owner picks among theirs. An admin may
+ * pick any active outlet and defaults to the main one. Stamps and rewards are recorded against it, so it must be real.
  */
 export async function resolveBranch(staff: StaffWithBranches, requested?: string): Promise<string | null> {
   const mine = staff.branches.map((b) => b.branchId);
-  if (staff.role === 'OWNER') {
+  if (seesAllOutlets(staff.role)) {
     if (requested) {
       const branch = await db().branch.findFirst({ where: { id: requested, active: true }, select: { id: true } });
       if (!branch) throw fail.forbidden('That outlet is not available');
@@ -87,71 +86,69 @@ export async function resolveBranch(staff: StaffWithBranches, requested?: string
   }
   if (requested && !mine.includes(requested)) throw fail.forbidden('You do not work at that outlet');
   const chosen = requested ?? mine[0] ?? null;
-  if (!chosen && staff.role === 'CASHIER') throw fail.forbidden('No outlet is assigned to this account yet');
+  if (!chosen && staff.role !== 'MANAGER') throw fail.forbidden('No outlet is assigned to this account yet');
   return chosen;
 }
 
-async function recordPinFailure(staffId: string, now: Date) {
-  const { failedPinAttempts } = await db().staff.update({ where: { id: staffId }, data: { failedPinAttempts: { increment: 1 } }, select: { failedPinAttempts: true } });
-  if (failedPinAttempts >= MAX_PIN_FAILURES) {
-    await db().staff.update({ where: { id: staffId }, data: { failedPinAttempts: 0, lockedUntil: new Date(now.getTime() + LOCK_MINUTES * 60_000) } });
-  }
+async function recordFailure(staffId: string, now: Date) {
+  const { failedLogins } = await db().staff.update({ where: { id: staffId }, data: { failedLogins: { increment: 1 } }, select: { failedLogins: true } });
+  if (failedLogins >= MAX_FAILURES) await db().staff.update({ where: { id: staffId }, data: { failedLogins: 0, lockedUntil: new Date(now.getTime() + LOCK_MS) } });
 }
 
 /**
- * A staff member changes their own PIN (the owner hands out a first PIN, which should not stay). Needs the current PIN, counted
- * like a sign-in (five wrong tries lock the account). Other signed-in devices are signed out, this one stays.
+ * A staff member sets their own password: after signing in with a first one, or whenever they like. Needs the current
+ * password, counted like a sign-in. Other signed-in devices are signed out, this one stays.
  */
-export async function changeOwnPin(input: { staffId: string; sessionId: string; currentPin: string; newPin: string; now?: Date }): Promise<void> {
+export async function changeOwnPassword(input: { staffId: string; sessionId: string; currentPassword: string; newPassword: string; now?: Date }): Promise<void> {
   const now = input.now ?? new Date();
-  if (isWeakPin(input.newPin)) throw fail.validation({ issues: [{ path: 'newPin', message: 'Choose a PIN that is harder to guess (not 123456 or 000000)' }] });
-  const staff = await db().staff.findUniqueOrThrow({ where: { id: input.staffId }, select: { pinHash: true, lockedUntil: true } });
-  if (staff.lockedUntil && staff.lockedUntil > now) {
-    throw fail.rateLimited('ACCOUNT_LOCKED', Math.ceil((staff.lockedUntil.getTime() - now.getTime()) / 1000), 'Too many wrong PINs. Try again later');
+  const staff = await db().staff.findUniqueOrThrow({ where: { id: input.staffId }, select: { phone: true, passwordHash: true, lockedUntil: true } });
+  assertNotLocked(staff.lockedUntil, now);
+  assertGoodPassword(input.newPassword, staff.phone);
+  if (!(await verifyPassword(input.currentPassword, staff.passwordHash))) {
+    await recordFailure(input.staffId, now);
+    throw fail.unprocessable('INVALID_CREDENTIALS', 'The current password is not right');
   }
-  if (!(await verifyPin(input.currentPin, staff.pinHash))) {
-    await recordPinFailure(input.staffId, now);
-    throw fail.unprocessable('INVALID_CREDENTIALS', 'The current PIN is not right');
-  }
+  // Keeping the first password would leave it known to whoever chose it.
+  if (input.newPassword === input.currentPassword) throw fail.validation({ issues: [{ path: 'newPassword', message: 'Choose a different password' }] });
+  const passwordHash = await hashPassword(input.newPassword);
   await db().$transaction([
-    db().staff.update({ where: { id: input.staffId }, data: { pinHash: await hashPin(input.newPin), pinChangedAt: now, failedPinAttempts: 0 } }),
+    db().staff.update({ where: { id: input.staffId }, data: { passwordHash, passwordChangedAt: now, mustChangePassword: false, failedLogins: 0 } }),
     db().session.updateMany({ where: { staffId: input.staffId, revokedAt: null, id: { not: input.sessionId } }, data: { revokedAt: now } }),
   ]);
 }
 
 /**
- * BR-02: a manager's PIN lets a cashier go over the daily limit. The PIN belongs to an active manager of this outlet or to
- * an owner. Guessing is limited: five wrong PINs lock the cashier's account, like a wrong sign-in PIN.
- * Returns the approver so the ledger can record who allowed it.
+ * BR-02: a manager's password lets a cashier go over the daily limit. It belongs to an active manager of this outlet or to an
+ * admin, and must be one they chose themself. Guessing is limited: five wrong tries lock the cashier's account, like a wrong
+ * sign-in. Returns the approver so the ledger can record who allowed it.
  */
-export async function approveOverride(input: { actor: StaffActor; pin: string; now?: Date }): Promise<{ approverId: string }> {
+export async function approveOverride(input: { actor: StaffActor; password: string; now?: Date }): Promise<{ approverId: string }> {
   const now = input.now ?? new Date();
   const actor = await db().staff.findUniqueOrThrow({ where: { id: input.actor.id }, select: { lockedUntil: true } });
-  if (actor.lockedUntil && actor.lockedUntil > now) {
-    throw fail.rateLimited('ACCOUNT_LOCKED', Math.ceil((actor.lockedUntil.getTime() - now.getTime()) / 1000), 'Too many wrong PINs. Try again later');
-  }
+  assertNotLocked(actor.lockedUntil, now);
 
   const candidates = await db().staff.findMany({
     where: {
       active: true,
-      pinHash: { not: null },
+      passwordHash: { not: null },
+      mustChangePassword: false,
       id: { not: input.actor.id },
-      OR: [{ role: 'OWNER' }, ...(input.actor.branchId ? [{ role: 'MANAGER' as const, branches: { some: { branchId: input.actor.branchId } } }] : [])],
+      OR: [{ role: { in: ['ADMIN', 'SUPER_ADMIN'] } }, ...(input.actor.branchId ? [{ role: 'MANAGER' as const, branches: { some: { branchId: input.actor.branchId } } }] : [])],
     },
-    select: { id: true, pinHash: true, lockedUntil: true },
+    select: { id: true, passwordHash: true, lockedUntil: true },
   });
 
   let approverId: string | null = null;
   for (const c of candidates) {
-    const ok = await verifyPin(input.pin, c.pinHash);
+    const ok = await verifyPassword(input.password, c.passwordHash);
     if (ok && !(c.lockedUntil && c.lockedUntil > now) && !approverId) approverId = c.id;
   }
-  if (candidates.length === 0) await verifyPin(input.pin, null);
+  if (candidates.length === 0) await verifyPassword(input.password, null);
 
   if (!approverId) {
-    await recordPinFailure(input.actor.id, now);
+    await recordFailure(input.actor.id, now);
     log.warn('override.denied', { actor: input.actor.id });
-    throw fail.unprocessable('OVERRIDE_NOT_APPROVED', 'That PIN is not a manager PIN');
+    throw fail.unprocessable('OVERRIDE_NOT_APPROVED', 'That is not a manager’s password');
   }
   return { approverId };
 }

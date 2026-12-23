@@ -38,8 +38,11 @@ function detailsOf(action: string, beforeJson: unknown, afterJson: unknown): Fla
     case 'customers.export':
       return { segment: str(after.segment) };
     case 'staff.create':
-    case 'staff.update':
-      return { role: str(after.role) };
+    case 'staff.update': {
+      // Entries from before the roles were renamed say "owner" for what is now an admin.
+      const role = str(after.role)?.toLowerCase() ?? null;
+      return { role: role === 'owner' ? 'admin' : role };
+    }
     default:
       return null;
   }
@@ -52,7 +55,7 @@ async function changeItems(tx: Tx, input: { branchIds: string[] | null; selfId: 
     where: {
       ...(before ? { at: { lte: before } } : {}),
       ...(staffId ? { actorId: staffId } : {}),
-      // A manager sees what happened at their outlets and what they did themselves; an owner (null) sees everything.
+      // A manager sees what happened at their outlets and what they did themselves; an admin (null) sees everything.
       ...(branchIds ? { OR: [{ branchId: { in: branchIds } }, { actorId: selfId }] } : {}),
     },
     orderBy: [{ at: 'desc' }, { id: 'desc' }],
@@ -120,7 +123,7 @@ async function changeItems(tx: Tx, input: { branchIds: string[] | null; selfId: 
 
 /**
  * The management activity log (MG-23): what happened at the counter (stamps, undos, rewards given, new customers) and what
- * was changed in management (the audit log), merged newest first. An owner sees everything, or one outlet with `branchIds`;
+ * was changed in management (the audit log), merged newest first. An admin sees everything, or one outlet with `branchIds`;
  * a manager sees their outlets and their own changes. Paged by time like the customer history: `before` is inclusive and the
  * boundary row can repeat, so the app drops ids it already has.
  */

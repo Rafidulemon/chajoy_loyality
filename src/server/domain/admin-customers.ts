@@ -1,12 +1,13 @@
 import 'server-only';
 import type { Prisma, Tx } from '../db';
 import { fail } from '../errors';
-import type { StaffRole } from '@/lib/domain/permissions';
+import { can, customerScope, type StaffRole } from '@/lib/domain/permissions';
 import { DAY } from '@/lib/domain/time';
 import type { AdminCustomerDto, AdminCustomerListDto, CustomerSegment } from '@/lib/contracts/admin';
+import type { StaffRoleDto } from '@/lib/contracts/dto';
 import type { AdminCustomersQuery } from '@/lib/contracts/schemas';
 import { customerActivity } from './activity';
-import { toCardDto } from './dto';
+import { isSetUp, toCardDto } from './dto';
 import { toRows } from './customers';
 import { getProgram, toProgramDto } from './program';
 import { readSettings } from './settings';
@@ -26,7 +27,7 @@ export function readyWhere(now: Date): Prisma.CustomerWhereInput {
  */
 const noVisitYet: Prisma.CustomerWhereInput = { OR: [{ card: { is: { lastVisitAt: null } } }, { card: { is: null } }] };
 
-/** `days` is the owner's "inactive after" setting (Settings screen). */
+/** `days` is the admin's "inactive after" setting (Settings screen). */
 export function recentWhere(now: Date, days: number): Prisma.CustomerWhereInput {
   const cutoff = new Date(now.getTime() - days * DAY);
   return { OR: [{ card: { is: { lastVisitAt: { gte: cutoff } } } }, { AND: [noVisitYet, { joinedAt: { gte: cutoff } }] }] };
@@ -64,10 +65,24 @@ function orderBy(sort: AdminCustomersQuery['sort']): Prisma.CustomerOrderByWithR
   return [{ card: { lastVisitAt: { sort: 'desc', nulls: 'last' } } }, { joinedAt: 'desc' }];
 }
 
-export async function listCustomers(tx: Tx, input: { query: AdminCustomersQuery; role: StaffRole; now: Date }): Promise<AdminCustomerListDto> {
-  const { query, role, now } = input;
+/** Who is looking, and the outlets on their account: a branch admins only gets the customers registered at those (customerScope). */
+export type Viewer = { role: StaffRole; branchIds: string[] };
+
+/** The customers a viewer may see at all. Every management query about customers starts from this. */
+function visibleWhere(viewer: Viewer): Prisma.CustomerWhereInput {
+  const scope = customerScope(viewer.role, viewer.branchIds);
+  return { deletedAt: null, ...(scope ? { joinedBranchId: { in: scope } } : {}) };
+}
+
+/** Refuses with "not found" when this customer is not the viewer's to see, so the answer does not say that they exist. */
+export async function assertCustomerVisible(tx: Tx, customerId: string, viewer: Viewer) {
+  if (!(await tx.customer.findFirst({ where: { id: customerId, ...visibleWhere(viewer) }, select: { id: true } }))) throw fail.notFound('Customer');
+}
+
+export async function listCustomers(tx: Tx, input: { query: AdminCustomersQuery; viewer: Viewer; now: Date }): Promise<AdminCustomerListDto> {
+  const { query, viewer, now } = input;
   const { inactiveAfterDays: days } = await readSettings(tx);
-  const base: Prisma.CustomerWhereInput = { deletedAt: null };
+  const base = visibleWhere(viewer);
   const where: Prisma.CustomerWhereInput = { AND: [base, segmentWhere(query.segment, now, days), searchWhere(query.q)] };
 
   const [items, total, all, active, ready, inactive] = await Promise.all([
@@ -78,16 +93,19 @@ export async function listCustomers(tx: Tx, input: { query: AdminCustomersQuery;
     tx.customer.count({ where: { AND: [base, segmentWhere('ready', now, days)] } }),
     tx.customer.count({ where: { AND: [base, segmentWhere('inactive', now, days)] } }),
   ]);
-  return { items: await toRows(tx, items, role, now), total, page: query.page, pageSize: query.pageSize, counts: { all, active, ready, inactive } };
+  return { items: await toRows(tx, items, viewer.role, now, can(viewer.role, 'customers.list')), total, page: query.page, pageSize: query.pageSize, counts: { all, active, ready, inactive } };
 }
 
-export async function adminCustomerView(tx: Tx, input: { customerId: string; role: StaffRole; now: Date }): Promise<AdminCustomerDto> {
-  const { customerId, role, now } = input;
-  const customer = await tx.customer.findFirst({ where: { id: customerId, deletedAt: null }, include: { card: true, joinedBranch: { select: { nameBn: true, nameEn: true } } } });
+export async function adminCustomerView(tx: Tx, input: { customerId: string; viewer: Viewer; now: Date }): Promise<AdminCustomerDto> {
+  const { customerId, viewer, now } = input;
+  const customer = await tx.customer.findFirst({
+    where: { id: customerId, ...visibleWhere(viewer) },
+    include: { card: true, joinedBranch: { select: { nameBn: true, nameEn: true } }, createdBy: { select: { name: true, role: true } } },
+  });
   if (!customer || !customer.card) throw fail.notFound('Customer');
 
   const [rows, program, page, visitSpan, favourite] = await Promise.all([
-    toRows(tx, [customer], role, now),
+    toRows(tx, [customer], viewer.role, now, can(viewer.role, 'customers.list')),
     getProgram(tx),
     customerActivity(tx, { customerId, limit: 30, audience: 'staff' }),
     tx.visit.aggregate({ where: { customerId }, _min: { day: true }, _max: { day: true }, _count: { _all: true } }),
@@ -110,9 +128,11 @@ export async function adminCustomerView(tx: Tx, input: { customerId: string; rol
       smsConsent: customer.smsConsent,
       language: customer.language === 'BN' ? 'bn' : 'en',
       joinedAt: customer.joinedAt.toISOString(),
-      joinedVia: customer.joinedVia.toLowerCase() as 'app' | 'counter' | 'management',
+      joinedVia: customer.joinedVia.toLowerCase() as 'self' | 'counter' | 'management',
       joinedBranch: customer.joinedBranch ? { bn: customer.joinedBranch.nameBn, en: customer.joinedBranch.nameEn } : null,
-      note: customer.internalNote,
+      createdBy: customer.createdBy ? { name: customer.createdBy.name, role: customer.createdBy.role.toLowerCase() as StaffRoleDto } : null,
+      setupComplete: isSetUp(customer),
+      note: can(viewer.role, 'customers.edit') ? customer.internalNote : null,
     },
     card: toCardDto(customer.card),
     program: toProgramDto(program),
@@ -135,7 +155,7 @@ const csvCell = (value: string | number | null) => {
   return `"${safe.replace(/"/g, '""')}"`;
 };
 
-/** MG-05: the filtered customer list as a CSV file. Owner only (BR-25). Read in batches so a large list does not load at once. */
+/** MG-05: the filtered customer list as a CSV file. Admins only (BR-25). Read in batches so a large list does not load at once. */
 export async function exportCustomersCsv(tx: Tx, input: { segment: CustomerSegment; q?: string; now: Date; stampsPerCard: number }): Promise<string> {
   const { inactiveAfterDays } = await readSettings(tx);
   const where: Prisma.CustomerWhereInput = { AND: [{ deletedAt: null }, segmentWhere(input.segment, input.now, inactiveAfterDays), searchWhere(input.q)] };

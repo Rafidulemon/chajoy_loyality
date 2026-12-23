@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { signMemberQr, verifyMemberQr, QR_TTL_SEC } from '@/server/auth/qr';
-import { generateVoucherCode, hashPin, hmac, safeEqual, verifyPin } from '@/server/crypto';
+import { generateVoucherCode, hashPassword, hmac, safeEqual, verifyPassword } from '@/server/crypto';
 import { env, resetEnvForTests } from '@/server/env';
 import { normalizeVoucherCode } from '@/lib/domain/codes';
 
@@ -41,27 +41,27 @@ describe('member QR (NF-07)', () => {
   });
 });
 
-describe('PINs', () => {
-  it('accepts the right PIN and refuses a wrong one', async () => {
-    const stored = await hashPin('246810');
-    expect(await verifyPin('246810', stored)).toBe(true);
-    expect(await verifyPin('246811', stored)).toBe(false);
+describe('passwords', () => {
+  it('accepts the right password and refuses a wrong one', async () => {
+    const stored = await hashPassword('246810');
+    expect(await verifyPassword('246810', stored)).toBe(true);
+    expect(await verifyPassword('246811', stored)).toBe(false);
   });
 
-  it('salts every hash, so two staff with the same PIN do not look the same', async () => {
-    const [a, b] = await Promise.all([hashPin('246810'), hashPin('246810')]);
+  it('salts every hash, so two staff with the same password do not look the same', async () => {
+    const [a, b] = await Promise.all([hashPassword('246810'), hashPassword('246810')]);
     expect(a).not.toBe(b);
     expect(a.startsWith('scrypt$')).toBe(true);
   });
 
   it('refuses when nothing is stored or the stored value is damaged', async () => {
-    expect(await verifyPin('246810', null)).toBe(false);
-    expect(await verifyPin('246810', 'not-a-hash')).toBe(false);
-    expect(await verifyPin('246810', 'scrypt$1$2$3$4')).toBe(false);
+    expect(await verifyPassword('246810', null)).toBe(false);
+    expect(await verifyPassword('246810', 'not-a-hash')).toBe(false);
+    expect(await verifyPassword('246810', 'scrypt$1$2$3$4')).toBe(false);
   });
 
-  it('never stores the PIN itself', async () => {
-    expect(await hashPin('246810')).not.toContain('246810');
+  it('never stores the password itself', async () => {
+    expect(await hashPassword('246810')).not.toContain('246810');
   });
 });
 

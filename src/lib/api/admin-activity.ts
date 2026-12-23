@@ -238,8 +238,9 @@ function changeSentence(i: ChangeLogItemDto): ActivitySentence {
       return s(join(t('আবার চালু করেছেন: ', 'switched back on '), person));
     case 'staff.deactivate':
       return s(join(t('বন্ধ করেছেন: ', 'switched off '), person));
-    case 'staff.reset_pin':
-      return s(join(t('PIN রিসেট করেছেন: ', 'reset the PIN of '), person));
+    case 'staff.reset_password':
+    case 'staff.reset_pin': // entries from when staff had PINs
+      return s(join(t('পাসওয়ার্ড রিসেট করেছেন: ', 'reset the password of '), person));
     case 'customer.create':
       return s(join(t('নতুন গ্রাহক যোগ করেছেন: ', 'added customer '), customer));
     case 'customer.note':
@@ -260,5 +261,5 @@ function changeSentence(i: ChangeLogItemDto): ActivitySentence {
 
 export const sentenceOf = (i: ActivityLogItemDto): ActivitySentence => (i.source === 'counter' ? counterSentence(i) : changeSentence(i));
 
-/** "Owner" / "মালিক" under a staff name in a change entry. */
+/** "Admin" / "অ্যাডমিন" under a staff name in a change entry. */
 export const actorRole = (i: ActivityLogItemDto): Text | null => (i.source === 'change' && i.actor.role ? ROLE_TEXT[i.actor.role] : null);

@@ -5,7 +5,7 @@ import { getProgram } from '@/server/domain/program';
 import { staffRoute } from '@/server/http';
 import { adminCustomersQuery } from '@/lib/contracts/schemas';
 
-/** The filtered customer list as a CSV file. Owner only (BR-25), and every export is written to the audit log. */
+/** The filtered customer list as a CSV file. Admins only (BR-25), and every export is written to the audit log. */
 export const GET = staffRoute({ permission: 'customers.export', query: adminCustomersQuery }, async ({ staff, query, requestId }) => {
   const now = new Date();
   const program = await getProgram(db());

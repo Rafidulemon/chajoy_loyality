@@ -5,11 +5,12 @@ import Link from 'next/link';
 import { ChevronRight, Download, Plus, Search, X } from 'lucide-react';
 import { LoadError, Skeleton, linkButtonClass } from '@/components/owner-feedback';
 import { OwnerHeader } from '@/components/owner-header';
-import { Badge, Button, Card, Chip, Field, IconChip, Notice, inputClass, type Tone } from '@/components/ui';
+import { Badge, Button, ButtonLink, Card, Chip, Field, IconChip, Notice, inputClass, type Tone } from '@/components/ui';
 import { adminCustomersExportHref, asciiDigits, useAdminCustomers, useCan, useDebouncedValue, useRefreshCustomers, type CustomerSort } from '@/lib/api/admin-customers';
 import { toCustomer } from '@/lib/api/adapters';
 import { api } from '@/lib/api/client';
 import { useProgram } from '@/lib/api/program';
+import { useSession } from '@/lib/api/session';
 import { useAdminSettings } from '@/lib/api/settings';
 import { DEFAULT_SETTINGS } from '@/lib/domain/settings';
 import type { AdminCustomerDto, CustomerSegment } from '@/lib/contracts/admin';
@@ -28,6 +29,7 @@ export default function CustomersPage() {
   const { tx, l, n } = useI18n();
   const inactiveDays = useAdminSettings().settings?.inactiveAfterDays ?? DEFAULT_SETTINGS.inactiveAfterDays;
   const can = useCan();
+  const { staff } = useSession();
   const shop = useProgram();
   const refreshCustomers = useRefreshCustomers();
 
@@ -115,7 +117,7 @@ export default function CustomersPage() {
     <>
       <OwnerHeader
         title={tx('গ্রাহক', 'Customers')}
-        subtitle={tx('চা জয় · সব আউটলেট', 'ChaJoy · All outlets')}
+        subtitle={can('customers.edit') || !staff ? tx('চা জয় · সব আউটলেট', 'ChaJoy · All outlets') : tx('আপনার আউটলেটে যোগ হওয়া গ্রাহক', 'Customers registered at your outlets')}
         actions={
           <>
             {can('customers.export') && (
@@ -124,7 +126,12 @@ export default function CustomersPage() {
                 {tx('CSV এক্সপোর্ট', 'Export CSV')}
               </a>
             )}
-            <Button size="sm" onClick={() => { setAdding(true); setAdded(null); }}><Plus size={18} strokeWidth={2.4} aria-hidden="true" />{tx('গ্রাহক যোগ করুন', 'Add customer')}</Button>
+            {can('customers.edit') ? (
+              <Button size="sm" onClick={() => { setAdding(true); setAdded(null); }}><Plus size={18} strokeWidth={2.4} aria-hidden="true" />{tx('গ্রাহক যোগ করুন', 'Add customer')}</Button>
+            ) : (
+              // At the counter, so the customer is registered at the outlet and shows up in this list.
+              staff && <ButtonLink href="/cashier/scan" size="sm"><Plus size={18} strokeWidth={2.4} aria-hidden="true" />{tx('কাউন্টারে যোগ করুন', 'Add at the counter')}</ButtonLink>
+            )}
           </>
         }
       />
@@ -134,7 +141,7 @@ export default function CustomersPage() {
           <Link href={`/owner/customers/${added.id}`} className="underline">{tx('দেখুন', 'View')}</Link>
         </Notice>
       )}
-      {adding && (
+      {adding && can('customers.edit') && (
         <Card className="flex flex-col gap-4 border-2 border-brand">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-bold">{tx('নতুন গ্রাহক', 'New customer')}</h2>

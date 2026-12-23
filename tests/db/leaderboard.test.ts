@@ -85,7 +85,7 @@ describe('the weekly leaderboard', () => {
 
   it('does not hold it against a player that they spent coins on the reward', async () => {
     const at = week(13);
-    const owner = await makeStaff('OWNER');
+    const owner = await makeStaff('ADMIN');
     const a = await makeCustomer();
     await play(a.id, at(1), 150);
     await saveGameSettings({ data: { ...DEFAULT_GAME, coinTarget: 100 }, ctx: { requestId: randomUUID(), actor: { type: 'STAFF', id: owner.id } } });

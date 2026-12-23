@@ -24,7 +24,7 @@ export const isApiError = (e: unknown): e is ApiError => e instanceof ApiError;
 
 let onSignedOut: (() => void) | undefined;
 
-/** Registers what happens when any request is answered 401 (the session ended): the app sends the person to sign in. Set once by ApiProvider. */
+/** Registers what happens when any request says the person must go to the sign-in screen: the session ended (401), or staff still have to set their own password. Set once by ApiProvider. */
 export function setSignedOutHandler(handler: (() => void) | undefined) {
   onSignedOut = handler;
 }
@@ -46,7 +46,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   const json = (await res.json().catch(() => null)) as (ApiErrorBody & T) | null;
   if (!res.ok) {
     // A 401 from anything but the sign-in calls themselves (a wrong code is also refused, but is not a session that ended) means the session is over.
-    if (res.status === 401 && !path.startsWith('/api/auth/')) onSignedOut?.();
+    if ((res.status === 401 || json?.error?.code === 'PASSWORD_CHANGE_REQUIRED') && !path.startsWith('/api/auth/')) onSignedOut?.();
     const retry = Number(res.headers.get('retry-after')) || undefined;
     throw new ApiError(res.status, json?.error?.code ?? 'INTERNAL', json?.error?.message ?? 'Something went wrong', json?.error?.details, json?.requestId, retry);
   }

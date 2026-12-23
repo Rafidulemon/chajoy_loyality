@@ -1,7 +1,8 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { db } from '@/server/db';
-import { hashPin } from '@/server/crypto';
+import { hashPassword } from '@/server/crypto';
 import { createCustomer } from '@/server/domain/customers';
+import type { StaffRole } from '@/lib/domain/permissions';
 import type { StaffActor } from '@/server/domain/stamps';
 
 /** Helpers for the database tests. Every test builds its own people with unique phone numbers, so tests never depend on each other. */
@@ -14,23 +15,25 @@ export async function makeBranch(label = 'Test') {
   });
 }
 
-export async function makeStaff(role: 'CASHIER' | 'MANAGER' | 'OWNER', branchIds: string[] = [], opts: { pin?: string; active?: boolean; name?: string } = {}) {
+export async function makeStaff(role: StaffRole, branchIds: string[] = [], opts: { password?: string; mustChangePassword?: boolean; active?: boolean; name?: string } = {}) {
   return db().staff.create({
     data: {
       phone: uniquePhone(),
       name: opts.name ?? `${role.toLowerCase()}-${randomUUID().slice(0, 4)}`,
       role,
       active: opts.active ?? true,
-      pinHash: opts.pin ? await hashPin(opts.pin) : null,
+      passwordHash: opts.password ? await hashPassword(opts.password) : null,
+      mustChangePassword: opts.mustChangePassword ?? false,
       branches: { create: branchIds.map((branchId) => ({ branchId })) },
     },
   });
 }
 
-export const actorOf = (staff: { id: string; role: 'CASHIER' | 'MANAGER' | 'OWNER' }, branchId: string | null): StaffActor => ({ id: staff.id, role: staff.role, branchId });
+export const actorOf = (staff: { id: string; role: StaffRole }, branchId: string | null): StaffActor => ({ id: staff.id, role: staff.role, branchId });
 
+/** Added by staff, so with the welcome stamp when the program gives one. Not set up yet: no birthday or password. */
 export async function makeCustomer(opts: { at?: Date; name?: string } = {}) {
-  const created = await db().$transaction((tx) => createCustomer(tx, { phone: uniquePhone(), name: opts.name ?? 'Test Customer', joinedVia: 'APP', at: opts.at }));
+  const created = await db().$transaction((tx) => createCustomer(tx, { phone: uniquePhone(), name: opts.name ?? 'Test Customer', joinedVia: 'MANAGEMENT', at: opts.at }));
   return created.customer;
 }
 

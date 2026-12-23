@@ -31,7 +31,7 @@ async function play(customerId: string, from: number, to: number, coins: number,
 }
 
 beforeAll(async () => {
-  owner = await makeStaff('OWNER');
+  owner = await makeStaff('ADMIN');
   // Ads from other tests in the run would change which ad is picked; this file starts with none live.
   await db().ad.updateMany({ data: { active: false } });
 });

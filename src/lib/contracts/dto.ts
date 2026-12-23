@@ -7,7 +7,7 @@
 export type Iso = string;
 export type TextPair = { bn: string; en: string };
 export type Lang = 'bn' | 'en';
-export type StaffRoleDto = 'cashier' | 'manager' | 'owner';
+export type StaffRoleDto = 'cashier' | 'manager' | 'branch_owner' | 'admin' | 'super_admin';
 
 // ---------------------------------------------------------------------------------------------
 // Program, outlets, offers
@@ -117,9 +117,14 @@ export type MeDto = {
   smsConsent: boolean;
   language: Lang;
   joinedAt: Iso;
-  /** False until the name has been given on the setup screen. */
-  profileComplete: boolean;
+  /** False until the first-time setup is done (name, date of birth, password): the app sends them to /setup. */
+  setupComplete: boolean;
+  /** Whether a password is already set, so the setup need not ask for one. */
+  hasPassword: boolean;
 };
+
+/** Who is signed in on this browser. `google` is a Google sign-up waiting for a phone number, with the name Google gave. */
+export type SessionDto = { customer: MeDto | null; staff: StaffMeDto | null; google: { name: string | null } | null };
 
 /** Whether web push is switched on for the app, and how many of this customer's devices get notifications. */
 export type PushStatusDto = {
@@ -177,7 +182,7 @@ export type CustomerRowDto = {
   id: string;
   memberNo: number;
   name: string | null;
-  /** Masked for cashiers ("+880 17XX-XXX678"), full for management. */
+  /** Masked at the counter ("+880 17XX-XXX678") for cashiers and branch owners, full in management. */
   phone: string;
   stamps: number;
   visits: number;
@@ -199,9 +204,11 @@ export type StaffMeDto = {
   name: string;
   role: StaffRoleDto;
   phone: string;
-  /** The outlet this session works at (cashier app). Null for a manager or owner who has not picked one. */
+  /** True while they still use the first password somebody else chose: the apps ask for their own before anything else. */
+  mustChangePassword: boolean;
+  /** The outlet this session works at (cashier app). Null for a manager with no outlet yet. */
   branch: BranchDto | null;
-  /** Outlets this person may work at. Empty for an owner, who may pick any. */
+  /** Outlets this person may work at. Empty for an admin, who may pick any. */
   allowedBranchIds: string[];
 };
 

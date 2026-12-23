@@ -12,15 +12,17 @@ vi.mock('next/headers', () => ({
   }),
 }));
 
-import { completeCustomerLogin, requestCustomerCode } from '@/server/auth/customer';
+import { verifyPhone } from '@/server/auth/customer';
 import { consumeOtp, issueOtp, OTP_RESEND_SEC, OTP_TTL_SEC } from '@/server/auth/otp';
 import { endSession, readCustomerSession, readStaffSession, revokeAllSessions } from '@/server/auth/session';
-import { approveOverride, completeStaffLogin, loginWithPin, resolveBranch } from '@/server/auth/staff';
+import { approveOverride, changeOwnPassword, completeStaffLogin, loginWithPassword, resolveBranch } from '@/server/auth/staff';
 import { closeDb, db } from '@/server/db';
-import { actorOf, cardOf, makeBranch, makeStaff, uniquePhone } from './helpers';
+import { requireStaff } from '@/server/auth/guard';
+import { actorOf, makeBranch, makeStaff, uniquePhone } from './helpers';
 
 const CODE = '135792'; // DEV_OTP_CODE in vitest.config.mts (fixed OTP mode)
-const PIN = '246810';
+const PASSWORD = 'mango-lassi-42';
+const WRONG = 'not-the-one-9';
 const meta = { ipHash: 'test-ip', userAgent: 'vitest' };
 const sec = (s: number) => new Date(Date.now() + s * 1000);
 
@@ -86,62 +88,30 @@ describe('one-time codes (BR-16, NF-06)', () => {
   });
 });
 
-describe('customer sign-in (CU-01, BR-16, BR-17)', () => {
-  it('opens a card with the welcome stamp the first time, and signs the customer in', async () => {
+describe('customer sessions', () => {
+  const signUp = async (phone: string, at = 0) => verifyPhone({ challengeId: (await issueOtp({ purpose: 'CUSTOMER_LOGIN', phone, ipHash: null, now: sec(at) })).challengeId, code: CODE, ...meta });
+
+  it('end on sign-out, on sign-out everywhere, after 90 days and when the customer is deleted', async () => {
     const phone = uniquePhone();
-    const { challengeId } = await requestCustomerCode({ phone, ipHash: null });
-    const result = await completeCustomerLogin({ challengeId, code: CODE, ...meta });
-
-    expect(result).toMatchObject({ isNew: true, profileComplete: false });
-    const session = await readCustomerSession();
-    expect(session?.customerId).toBe(result.customerId);
-    expect((await cardOf(result.customerId)).stamps).toBe(1);
-    expect(await db().customer.findUniqueOrThrow({ where: { id: result.customerId } })).toMatchObject({ phone, joinedVia: 'APP', name: null });
-  });
-
-  it('signs an existing customer in to the same card', async () => {
-    const phone = uniquePhone();
-    const first = await completeCustomerLogin({ challengeId: (await requestCustomerCode({ phone, ipHash: null })).challengeId, code: CODE, ...meta });
-    jar.clear();
-    // Asking again straight away is rate limited (30 seconds between codes)...
-    await expect(requestCustomerCode({ phone, ipHash: null })).rejects.toMatchObject({ code: 'OTP_RATE_LIMITED' });
-    // ...so issue the second code as if 40 seconds had passed.
-    const { challengeId } = await issueOtp({ purpose: 'CUSTOMER_LOGIN', phone, ipHash: null, now: sec(40) });
-    const again = await completeCustomerLogin({ challengeId, code: CODE, ...meta });
-    expect(again).toMatchObject({ customerId: first.customerId, isNew: false });
-    expect(await db().customer.count({ where: { phone } })).toBe(1); // one number, one account
-  });
-
-  it('does not sign in with a wrong code', async () => {
-    const { challengeId } = await requestCustomerCode({ phone: uniquePhone(), ipHash: null });
-    await expect(completeCustomerLogin({ challengeId, code: '999999', ...meta })).rejects.toMatchObject({ code: 'OTP_INVALID' });
-    expect(await readCustomerSession()).toBeNull();
-  });
-
-  it('ends on sign-out, on sign-out everywhere, after 90 days and when the customer is deleted', async () => {
-    const phone = uniquePhone();
-    const { customerId } = await completeCustomerLogin({ challengeId: (await requestCustomerCode({ phone, ipHash: null })).challengeId, code: CODE, ...meta });
+    const { customerId } = await signUp(phone);
     expect(await readCustomerSession()).not.toBeNull();
-
     expect(await readCustomerSession(new Date(Date.now() + 91 * 86_400_000))).toBeNull();
 
     await endSession('customer');
     expect(await readCustomerSession()).toBeNull();
 
-    const { challengeId } = await issueOtp({ purpose: 'CUSTOMER_LOGIN', phone, ipHash: null, now: sec(40) });
-    await completeCustomerLogin({ challengeId, code: CODE, ...meta });
+    await signUp(phone, 40);
     const token = jar.get('cj_c')!;
     await revokeAllSessions({ customerId });
     jar.set('cj_c', token); // the same cookie, now revoked on the server
     expect(await readCustomerSession()).toBeNull();
 
-    const { challengeId: third } = await issueOtp({ purpose: 'CUSTOMER_LOGIN', phone, ipHash: null, now: sec(80) });
-    await completeCustomerLogin({ challengeId: third, code: CODE, ...meta });
+    await signUp(phone, 80);
     await db().customer.update({ where: { id: customerId }, data: { deletedAt: new Date() } });
     expect(await readCustomerSession()).toBeNull();
   });
 
-  it('does not accept a made-up cookie', async () => {
+  it('do not accept a made-up cookie', async () => {
     jar.set('cj_c', 'a'.repeat(43));
     expect(await readCustomerSession()).toBeNull();
     jar.set('cj_c', 'short');
@@ -150,9 +120,9 @@ describe('customer sign-in (CU-01, BR-16, BR-17)', () => {
 });
 
 describe('staff sign-in (CA-18, MG-21)', () => {
-  it('signs a cashier in with phone and PIN at their own outlet', async () => {
-    const cashier = await makeStaff('CASHIER', [branch.id], { pin: PIN });
-    await expect(loginWithPin({ phone: cashier.phone, pin: PIN, ...meta })).resolves.toEqual({ status: 'ok', staffId: cashier.id });
+  it('signs a cashier in with phone and password at their own outlet', async () => {
+    const cashier = await makeStaff('CASHIER', [branch.id], { password: PASSWORD });
+    await expect(loginWithPassword({ phone: cashier.phone, password: PASSWORD, ...meta })).resolves.toEqual({ status: 'ok', staffId: cashier.id });
     const session = await readStaffSession();
     expect(session).toMatchObject({ branchId: branch.id, allowedBranchIds: [branch.id], staff: { id: cashier.id, role: 'CASHIER' } });
     // The sign-in is a Session row, and the person shows as seen just now.
@@ -160,13 +130,13 @@ describe('staff sign-in (CA-18, MG-21)', () => {
     expect((await db().staff.findUniqueOrThrow({ where: { id: cashier.id } })).lastSeenAt).not.toBeNull();
   });
 
-  it('says the same thing for a wrong PIN, an unknown number and a switched-off account', async () => {
-    const cashier = await makeStaff('CASHIER', [branch.id], { pin: PIN });
-    const off = await makeStaff('CASHIER', [branch.id], { pin: PIN, active: false });
+  it('says the same thing for a wrong password, an unknown number and a switched-off account', async () => {
+    const cashier = await makeStaff('CASHIER', [branch.id], { password: PASSWORD });
+    const off = await makeStaff('CASHIER', [branch.id], { password: PASSWORD, active: false });
     const attempts = [
-      () => loginWithPin({ phone: cashier.phone, pin: '000000', ...meta }),
-      () => loginWithPin({ phone: uniquePhone(), pin: PIN, ...meta }),
-      () => loginWithPin({ phone: off.phone, pin: PIN, ...meta }),
+      () => loginWithPassword({ phone: cashier.phone, password: WRONG, ...meta }),
+      () => loginWithPassword({ phone: uniquePhone(), password: PASSWORD, ...meta }),
+      () => loginWithPassword({ phone: off.phone, password: PASSWORD, ...meta }),
     ];
     for (const attempt of attempts) {
       await expect(attempt()).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS', status: 422 });
@@ -174,28 +144,28 @@ describe('staff sign-in (CA-18, MG-21)', () => {
     expect(await readStaffSession()).toBeNull();
   });
 
-  it('locks the account for 15 minutes after five wrong PINs, even for the right one', async () => {
-    const cashier = await makeStaff('CASHIER', [branch.id], { pin: PIN });
-    for (let i = 0; i < 5; i++) await expect(loginWithPin({ phone: cashier.phone, pin: '000000', ...meta })).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
-    await expect(loginWithPin({ phone: cashier.phone, pin: PIN, ...meta })).rejects.toMatchObject({ code: 'ACCOUNT_LOCKED', status: 429 });
-    await expect(loginWithPin({ phone: cashier.phone, pin: PIN, ...meta, now: sec(14 * 60) })).rejects.toMatchObject({ code: 'ACCOUNT_LOCKED' });
-    await expect(loginWithPin({ phone: cashier.phone, pin: PIN, ...meta, now: sec(16 * 60) })).resolves.toMatchObject({ status: 'ok' });
-    expect((await db().staff.findUniqueOrThrow({ where: { id: cashier.id } })).failedPinAttempts).toBe(0);
+  it('locks the account for 15 minutes after five wrong passwords, even for the right one', async () => {
+    const cashier = await makeStaff('CASHIER', [branch.id], { password: PASSWORD });
+    for (let i = 0; i < 5; i++) await expect(loginWithPassword({ phone: cashier.phone, password: WRONG, ...meta })).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
+    await expect(loginWithPassword({ phone: cashier.phone, password: PASSWORD, ...meta })).rejects.toMatchObject({ code: 'ACCOUNT_LOCKED', status: 429 });
+    await expect(loginWithPassword({ phone: cashier.phone, password: PASSWORD, ...meta, now: sec(14 * 60) })).rejects.toMatchObject({ code: 'ACCOUNT_LOCKED' });
+    await expect(loginWithPassword({ phone: cashier.phone, password: PASSWORD, ...meta, now: sec(16 * 60) })).resolves.toMatchObject({ status: 'ok' });
+    expect((await db().staff.findUniqueOrThrow({ where: { id: cashier.id } })).failedLogins).toBe(0);
   });
 
-  it('counts only consecutive failures: a right PIN resets the count', async () => {
-    const cashier = await makeStaff('CASHIER', [branch.id], { pin: PIN });
-    for (let i = 0; i < 4; i++) await expect(loginWithPin({ phone: cashier.phone, pin: '000000', ...meta })).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
-    await loginWithPin({ phone: cashier.phone, pin: PIN, ...meta });
-    for (let i = 0; i < 4; i++) await expect(loginWithPin({ phone: cashier.phone, pin: '000000', ...meta })).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
-    await expect(loginWithPin({ phone: cashier.phone, pin: PIN, ...meta })).resolves.toMatchObject({ status: 'ok' });
+  it('counts only consecutive failures: a right password resets the count', async () => {
+    const cashier = await makeStaff('CASHIER', [branch.id], { password: PASSWORD });
+    for (let i = 0; i < 4; i++) await expect(loginWithPassword({ phone: cashier.phone, password: WRONG, ...meta })).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
+    await loginWithPassword({ phone: cashier.phone, password: PASSWORD, ...meta });
+    for (let i = 0; i < 4; i++) await expect(loginWithPassword({ phone: cashier.phone, password: WRONG, ...meta })).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
+    await expect(loginWithPassword({ phone: cashier.phone, password: PASSWORD, ...meta })).resolves.toMatchObject({ status: 'ok' });
   });
 
-  it('asks a manager for an SMS code after the PIN, and only then signs them in', async () => {
-    const manager = await makeStaff('MANAGER', [branch.id], { pin: PIN });
-    const step1 = await loginWithPin({ phone: manager.phone, pin: PIN, ...meta });
+  it('asks a manager for an SMS code after the password, and only then signs them in', async () => {
+    const manager = await makeStaff('MANAGER', [branch.id], { password: PASSWORD });
+    const step1 = await loginWithPassword({ phone: manager.phone, password: PASSWORD, ...meta });
     expect(step1.status).toBe('otp_required');
-    expect(await readStaffSession()).toBeNull(); // the PIN alone is not enough
+    expect(await readStaffSession()).toBeNull(); // the password alone is not enough
 
     if (step1.status !== 'otp_required') throw new Error('expected a code step');
     await expect(completeStaffLogin({ challengeId: step1.challengeId, code: '000000', ...meta })).rejects.toMatchObject({ code: 'OTP_INVALID' });
@@ -204,30 +174,62 @@ describe('staff sign-in (CA-18, MG-21)', () => {
   });
 
   it('does not let a customer code be used as a staff code', async () => {
-    const manager = await makeStaff('MANAGER', [branch.id], { pin: PIN });
+    const manager = await makeStaff('MANAGER', [branch.id], { password: PASSWORD });
     const { challengeId } = await issueOtp({ purpose: 'CUSTOMER_LOGIN', phone: manager.phone, ipHash: null });
     await expect(completeStaffLogin({ challengeId, code: CODE, ...meta })).rejects.toMatchObject({ code: 'OTP_INVALID' });
   });
 
   it('locks a staff session after 30 minutes without a request, and after 12 hours whatever happens', async () => {
-    const cashier = await makeStaff('CASHIER', [branch.id], { pin: PIN });
-    await loginWithPin({ phone: cashier.phone, pin: PIN, ...meta });
+    const cashier = await makeStaff('CASHIER', [branch.id], { password: PASSWORD });
+    await loginWithPassword({ phone: cashier.phone, password: PASSWORD, ...meta });
     // (a successful read refreshes "last seen", so check the idle case first, on the untouched session)
     expect(await readStaffSession(sec(31 * 60))).toBeNull();
     expect(await readStaffSession(sec(29 * 60))).not.toBeNull();
     expect(await readStaffSession(sec(13 * 3600))).toBeNull();
   });
 
+  it('stays signed in for 30 days without the idle lock when "Remember me" was ticked', async () => {
+    const cashier = await makeStaff('CASHIER', [branch.id], { password: PASSWORD });
+    await loginWithPassword({ phone: cashier.phone, password: PASSWORD, remember: true, ...meta });
+    expect(await readStaffSession(sec(29 * 86_400))).not.toBeNull();
+    expect(await readStaffSession(sec(31 * 86_400))).toBeNull();
+
+    // The choice carries through the code step for everyone who has one.
+    const owner = await makeStaff('BRANCH_OWNER', [branch.id], { password: PASSWORD });
+    const step = await loginWithPassword({ phone: owner.phone, password: PASSWORD, ...meta });
+    if (step.status !== 'otp_required') throw new Error('expected a code step');
+    await completeStaffLogin({ challengeId: step.challengeId, code: CODE, remember: true, ...meta });
+    expect(await readStaffSession(sec(2 * 86_400))).toMatchObject({ staff: { id: owner.id, role: 'BRANCH_OWNER' }, branchId: branch.id });
+  });
+
+  it('asks for an own password before anything else after signing in with the first one', async () => {
+    const cashier = await makeStaff('CASHIER', [branch.id], { password: PASSWORD, mustChangePassword: true });
+    await loginWithPassword({ phone: cashier.phone, password: PASSWORD, ...meta });
+    await expect(requireStaff('counter.work')).rejects.toMatchObject({ code: 'PASSWORD_CHANGE_REQUIRED', status: 403 });
+    const session = await requireStaff(undefined, true);
+
+    const change = (currentPassword: string, newPassword: string) => changeOwnPassword({ staffId: cashier.id, sessionId: session.sessionId, currentPassword, newPassword });
+    await expect(change(WRONG, 'my-own-secret-7')).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
+    await expect(change(PASSWORD, PASSWORD)).rejects.toMatchObject({ code: 'VALIDATION' }); // keeping the handed-out one defeats the point
+    await expect(change(PASSWORD, '12345678')).rejects.toMatchObject({ code: 'PASSWORD_WEAK', details: { problem: 'easy' } });
+    await expect(change(PASSWORD, cashier.phone.replace('+88', ''))).rejects.toMatchObject({ code: 'PASSWORD_WEAK' });
+    await change(PASSWORD, 'my-own-secret-7');
+
+    expect((await requireStaff('counter.work')).staff.id).toBe(cashier.id); // same session, now open
+    await expect(loginWithPassword({ phone: cashier.phone, password: PASSWORD, ...meta })).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
+    await expect(loginWithPassword({ phone: cashier.phone, password: 'my-own-secret-7', ...meta })).resolves.toMatchObject({ status: 'ok' });
+  });
+
   it('stops a session when the account is switched off', async () => {
-    const cashier = await makeStaff('CASHIER', [branch.id], { pin: PIN });
-    await loginWithPin({ phone: cashier.phone, pin: PIN, ...meta });
+    const cashier = await makeStaff('CASHIER', [branch.id], { password: PASSWORD });
+    await loginWithPassword({ phone: cashier.phone, password: PASSWORD, ...meta });
     await db().staff.update({ where: { id: cashier.id }, data: { active: false } });
     expect(await readStaffSession()).toBeNull();
   });
 
   it('keeps customer and staff sessions apart, so one person can be both', async () => {
-    const cashier = await makeStaff('CASHIER', [branch.id], { pin: PIN });
-    await loginWithPin({ phone: cashier.phone, pin: PIN, ...meta });
+    const cashier = await makeStaff('CASHIER', [branch.id], { password: PASSWORD });
+    await loginWithPassword({ phone: cashier.phone, password: PASSWORD, ...meta });
     expect(await readCustomerSession()).toBeNull();
     jar.set('cj_c', jar.get('cj_s')!); // a staff token presented as a customer cookie
     expect(await readCustomerSession()).toBeNull();
@@ -236,48 +238,51 @@ describe('staff sign-in (CA-18, MG-21)', () => {
 
 describe('which outlet a session works at', () => {
   it('ties a cashier to their own outlet and refuses another', async () => {
-    const cashier = await makeStaff('CASHIER', [branch.id], { pin: PIN });
+    const cashier = await makeStaff('CASHIER', [branch.id], { password: PASSWORD });
     const row = { id: cashier.id, role: 'CASHIER' as const, active: true, branches: [{ branchId: branch.id }] };
     await expect(resolveBranch(row)).resolves.toBe(branch.id);
     await expect(resolveBranch(row, other.id)).rejects.toMatchObject({ code: 'FORBIDDEN' });
     await expect(resolveBranch({ ...row, branches: [] })).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
-  it('lets a manager pick among theirs, and an owner pick any active outlet', async () => {
+  it('lets a manager pick among theirs, and an admin pick any active outlet', async () => {
     const manager = { id: 'm', role: 'MANAGER' as const, active: true, branches: [{ branchId: branch.id }, { branchId: other.id }] };
     await expect(resolveBranch(manager, other.id)).resolves.toBe(other.id);
     await expect(resolveBranch(manager)).resolves.toBe(branch.id);
 
-    const owner = { id: 'o', role: 'OWNER' as const, active: true, branches: [] };
-    await expect(resolveBranch(owner, other.id)).resolves.toBe(other.id);
-    await expect(resolveBranch(owner)).resolves.toEqual(expect.any(String));
-    await expect(resolveBranch(owner, '00000000-0000-4000-8000-000000000000')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    const admin = { id: 'o', role: 'ADMIN' as const, active: true, branches: [] };
+    await expect(resolveBranch(admin, other.id)).resolves.toBe(other.id);
+    await expect(resolveBranch(admin)).resolves.toEqual(expect.any(String));
+    await expect(resolveBranch(admin, '00000000-0000-4000-8000-000000000000')).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 });
 
-describe("a manager's PIN approves a limit override (BR-02)", () => {
-  it("accepts the PIN of an active manager of this outlet, or of an owner", async () => {
-    const cashier = await makeStaff('CASHIER', [branch.id], { pin: '111111' });
-    const manager = await makeStaff('MANAGER', [branch.id], { pin: '222222' });
-    const owner = await makeStaff('OWNER', [], { pin: '333333' });
-    await expect(approveOverride({ actor: actorOf(cashier, branch.id), pin: '222222' })).resolves.toEqual({ approverId: manager.id });
-    await expect(approveOverride({ actor: actorOf(cashier, branch.id), pin: '333333' })).resolves.toEqual({ approverId: owner.id });
+describe("a manager's password approves a limit override (BR-02)", () => {
+  it("accepts the password of an active manager of this outlet, or of an admin", async () => {
+    const cashier = await makeStaff('CASHIER', [branch.id], { password: '111111' });
+    const manager = await makeStaff('MANAGER', [branch.id], { password: '222222' });
+    const admin = await makeStaff('ADMIN', [], { password: '333333' });
+    await expect(approveOverride({ actor: actorOf(cashier, branch.id), password: '222222' })).resolves.toEqual({ approverId: manager.id });
+    await expect(approveOverride({ actor: actorOf(cashier, branch.id), password: '333333' })).resolves.toEqual({ approverId: admin.id });
   });
 
-  it('refuses the cashiers own PIN, another outletss manager, an inactive manager and a wrong PIN', async () => {
-    const cashier = await makeStaff('CASHIER', [branch.id], { pin: '111111' });
-    await makeStaff('MANAGER', [other.id], { pin: '444444' });
-    await makeStaff('MANAGER', [branch.id], { pin: '555555', active: false });
-    for (const pin of ['111111', '444444', '555555', '999999']) {
-      await expect(approveOverride({ actor: actorOf(cashier, branch.id), pin })).rejects.toMatchObject({ code: 'OVERRIDE_NOT_APPROVED' });
+  it('refuses the cashier\'s own password, another outlet\'s manager, an inactive manager, a branch owner and a wrong password', async () => {
+    await makeStaff('MANAGER', [other.id], { password: '444444' });
+    await makeStaff('MANAGER', [branch.id], { password: '555555', active: false });
+    await makeStaff('BRANCH_OWNER', [branch.id], { password: '777777' });
+    await makeStaff('MANAGER', [branch.id], { password: '888888', mustChangePassword: true }); // still knows only a handed-out password
+    // A new cashier each time: five wrong tries would lock one out.
+    for (const password of ['111111', '444444', '555555', '777777', '888888', '999999']) {
+      const cashier = await makeStaff('CASHIER', [branch.id], { password: '111111' });
+      await expect(approveOverride({ actor: actorOf(cashier, branch.id), password })).rejects.toMatchObject({ code: 'OVERRIDE_NOT_APPROVED' });
     }
   });
 
-  it('locks the cashier after five wrong tries, so a manager PIN cannot be guessed', async () => {
-    const cashier = await makeStaff('CASHIER', [branch.id], { pin: '111112' });
-    const manager = await makeStaff('MANAGER', [branch.id], { pin: '666666' });
-    for (let i = 0; i < 5; i++) await expect(approveOverride({ actor: actorOf(cashier, branch.id), pin: '000001' })).rejects.toMatchObject({ code: 'OVERRIDE_NOT_APPROVED' });
-    await expect(approveOverride({ actor: actorOf(cashier, branch.id), pin: '666666' })).rejects.toMatchObject({ code: 'ACCOUNT_LOCKED' });
-    await expect(approveOverride({ actor: actorOf(cashier, branch.id), pin: '666666', now: sec(16 * 60) })).resolves.toEqual({ approverId: manager.id });
+  it('locks the cashier after five wrong tries, so a manager\'s password cannot be guessed', async () => {
+    const cashier = await makeStaff('CASHIER', [branch.id], { password: '111112' });
+    const manager = await makeStaff('MANAGER', [branch.id], { password: '666666' });
+    for (let i = 0; i < 5; i++) await expect(approveOverride({ actor: actorOf(cashier, branch.id), password: '000001' })).rejects.toMatchObject({ code: 'OVERRIDE_NOT_APPROVED' });
+    await expect(approveOverride({ actor: actorOf(cashier, branch.id), password: '666666' })).rejects.toMatchObject({ code: 'ACCOUNT_LOCKED' });
+    await expect(approveOverride({ actor: actorOf(cashier, branch.id), password: '666666', now: sec(16 * 60) })).resolves.toEqual({ approverId: manager.id });
   });
 });

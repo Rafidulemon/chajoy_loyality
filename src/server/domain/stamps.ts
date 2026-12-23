@@ -39,8 +39,8 @@ export async function givenToday(tx: Tx, customerId: string, at: Date): Promise<
  *
  * - One transaction holds the card's row lock, so two cashiers (or a double tap) can never both pass the daily limit.
  * - The idempotency key makes a retry safe (CA-20): the same key and customer returns the first result, nothing is stamped twice.
- * - Over the daily limit it needs a manager's approval (BR-02): a manager or owner doing it themselves, or the approver the
- *   route already verified by PIN. The approver is written on the ledger row.
+ * - Over the daily limit it needs a manager's approval (BR-02): a manager or admin doing it themselves, or the approver the
+ *   route already verified by password. The approver is written on the ledger row.
  * - A purchase can add at most what the open card still needs (CA-05).
  */
 export async function addStampsAtCounter(input: {
@@ -48,7 +48,7 @@ export async function addStampsAtCounter(input: {
   count: number;
   idempotencyKey: string;
   actor: StaffActor;
-  /** A manager or owner whose PIN the route has already checked. */
+  /** A manager or admin whose password the route has already checked. */
   approverId?: string | null;
   at?: Date;
 }): Promise<StampOutcome> {

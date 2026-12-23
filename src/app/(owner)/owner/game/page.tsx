@@ -438,7 +438,7 @@ function GameSettingsCard({ data, error, canEdit, onSaved }: { data?: AdminGameD
         <h2 className="text-lg font-bold">{tx('গেম ও রিওয়ার্ড', 'Game & reward')}</h2>
         <Switch checked={form.enabled} onChange={(v) => set('enabled', v)} label={tx('গেম চালু', 'Game on')} disabled={!canEdit || saving} />
       </div>
-      {!canEdit && <p className="text-[13px] text-muted">{tx('শুধু মালিক এগুলো বদলাতে পারেন।', 'Only the owner can change these.')}</p>}
+      {!canEdit && <p className="text-[13px] text-muted">{tx('শুধু অ্যাডমিন এগুলো বদলাতে পারেন।', 'Only an admin can change these.')}</p>}
       <fieldset disabled={!canEdit || saving} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
         <section aria-labelledby="g-goal" className="flex flex-col gap-3 rounded-2xl bg-surface2 p-4">
           <h3 id="g-goal" className="flex items-center gap-2 font-bold"><Gift size={18} aria-hidden="true" className="text-brand-ink" />{tx('লক্ষ্য ও তার রিওয়ার্ড', 'The goal and its reward')}</h3>

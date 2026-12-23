@@ -31,7 +31,7 @@ const outlet = (patch: Partial<BranchCreate> = {}): BranchCreate => ({
 });
 
 beforeAll(async () => {
-  owner = await makeStaff('OWNER');
+  owner = await makeStaff('ADMIN');
   here = await makeBranch('Here');
   there = await makeBranch('There');
   manager = await makeStaff('MANAGER', [here.id]);
@@ -104,7 +104,7 @@ describe('the activity log (MG-23)', () => {
     const adjust = log.items.find((i) => i.source === 'change' && i.action === 'stamps.adjust' && i.target.id === customer.id);
     expect(adjust && adjust.source === 'change' && adjust.details).toMatchObject({ delta: 2, reason: 'log test' });
     expect(adjust && adjust.source === 'change' && adjust.target.name).toBe('Log Customer');
-    expect(adjust && adjust.source === 'change' && adjust.actor).toMatchObject({ kind: 'staff', id: owner.id, role: 'owner' });
+    expect(adjust && adjust.source === 'change' && adjust.actor).toMatchObject({ kind: 'staff', id: owner.id, role: 'admin' });
     // The adjustment shows once, from the audit log, not a second time from the ledger.
     expect(log.items.some((i) => i.source === 'counter' && i.kind === 'adjust' && i.customer.id === customer.id)).toBe(false);
     const times = log.items.map((i) => i.at);

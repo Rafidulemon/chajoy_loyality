@@ -25,7 +25,7 @@ beforeAll(async () => {
   cashier = await makeStaff('CASHIER', [branch.id]);
   cashier2 = await makeStaff('CASHIER', [branch.id]);
   manager = await makeStaff('MANAGER', [branch.id]);
-  owner = await makeStaff('OWNER');
+  owner = await makeStaff('ADMIN');
 });
 afterEach(resetProgram);
 afterAll(async () => {

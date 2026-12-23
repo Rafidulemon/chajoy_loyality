@@ -6,7 +6,7 @@ import { useState, type ReactNode } from 'react';
 import { BarChart3, LayoutDashboard, LogOut, ScanLine, Users } from 'lucide-react';
 import { Toggles } from './toggles';
 import { BrandIcon } from './brand';
-import { ChangePinButton } from './change-pin';
+import { ChangePasswordButton } from './change-password';
 import { Button, ButtonLink } from './ui';
 import { roleLabel, useCashierMe } from '@/lib/api/cashier';
 import { signOut } from '@/lib/api/session';
@@ -25,7 +25,7 @@ const Placeholder = ({ className }: { className: string }) => <span aria-hidden=
 export function CashierShell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const { tx, l } = useI18n();
-  const { me, loading, failed, isManagement } = useCashierMe();
+  const { me, loading, failed, opensPanel } = useCashierMe();
   const [leaving, setLeaving] = useState(false);
   const role = me ? roleLabel(me.role) : null;
 
@@ -67,13 +67,13 @@ export function CashierShell({ children }: { children: ReactNode }) {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {isManagement && (
+          {opensPanel && (
             <ButtonLink href="/owner" variant="secondary" size="sm">
               <LayoutDashboard size={18} aria-hidden="true" />
               {tx('ম্যানেজমেন্ট', 'Management')}
             </ButtonLink>
           )}
-          <ChangePinButton variant="icon" />
+          <ChangePasswordButton whose="staff" phone={me?.phone} variant="icon" />
           <Button variant="secondary" size="sm" disabled={leaving} onClick={leave}>
             <LogOut size={18} aria-hidden="true" />
             {tx('লগআউট', 'Sign out')}

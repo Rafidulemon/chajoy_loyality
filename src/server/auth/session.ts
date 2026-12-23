@@ -13,11 +13,13 @@ import { readSettings } from '../domain/settings';
  * identities ever mixing: the customer API only reads the customer cookie, the staff API only the staff cookie.
  *
  * - Customer: stays signed in for 90 days ("You'll stay logged in on this phone").
- * - Staff: 12 hours, and also ends after 30 minutes without a request (CA-18, lock on inactivity).
+ * - Staff: 12 hours, and also ends after 30 minutes without a request (CA-18, lock on inactivity). With "Remember me on
+ *   this device" ticked: 30 days, and no lock on inactivity.
  */
 
 const CUSTOMER_DAYS = 90;
 const STAFF_HOURS = 12;
+const STAFF_REMEMBERED_DAYS = 30;
 /** `lastSeenAt` is refreshed at most this often, so a busy screen does not write on every request. */
 const TOUCH_MS = 60_000;
 
@@ -27,9 +29,11 @@ export type CustomerSession = { sessionId: string; customerId: string };
 export type StaffSession = {
   sessionId: string;
   staff: { id: string; name: string; phone: string; role: StaffRole };
-  /** The outlet this session records stamps against. Null for a manager or owner who has not picked one. */
+  /** Still on the first password somebody else chose: nothing works until they set their own (guard.ts). */
+  mustChangePassword: boolean;
+  /** The outlet this session records stamps against. Null for a manager with no outlet yet. */
   branchId: string | null;
-  /** Outlets this person may work at. Empty for an owner, who may use any. */
+  /** Outlets this person may work at. Empty for an admin, who may use any. */
   allowedBranchIds: string[];
 };
 
@@ -53,17 +57,18 @@ export async function startCustomerSession(customerId: string, meta: Meta, now =
   await setCookie('customer', token, maxAge);
 }
 
-export async function startStaffSession(staffId: string, branchId: string | null, meta: Meta, now = new Date()) {
+export async function startStaffSession(staffId: string, branchId: string | null, meta: Meta, opts: { remember?: boolean; now?: Date } = {}) {
+  const now = opts.now ?? new Date();
   const token = randomToken();
-  const maxAge = STAFF_HOURS * 3600;
-  // The idle time is the owner's setting; a session keeps the value it started with.
+  const maxAge = opts.remember ? STAFF_REMEMBERED_DAYS * 86_400 : STAFF_HOURS * 3600;
+  // The idle time is an admin's setting; a session keeps the value it started with.
   const { staffIdleMinutes } = await readSettings();
   await db().session.create({
     data: {
       tokenHash: sha256(token),
       staffId,
       branchId,
-      idleMinutes: staffIdleMinutes,
+      idleMinutes: opts.remember ? null : staffIdleMinutes,
       createdAt: now,
       lastSeenAt: now,
       expiresAt: new Date(now.getTime() + maxAge * 1000),
@@ -106,7 +111,7 @@ export async function readStaffSession(now = new Date()): Promise<StaffSession |
       expiresAt: true,
       lastSeenAt: true,
       idleMinutes: true,
-      staff: { select: { id: true, name: true, phone: true, role: true, active: true, branches: { select: { branchId: true } } } },
+      staff: { select: { id: true, name: true, phone: true, role: true, active: true, mustChangePassword: true, branches: { select: { branchId: true } } } },
     },
   });
   if (!row || !row.staff || row.revokedAt || row.expiresAt <= now || !row.staff.active) return null;
@@ -118,6 +123,7 @@ export async function readStaffSession(now = new Date()): Promise<StaffSession |
   return {
     sessionId: row.id,
     staff: { id: row.staff.id, name: row.staff.name, phone: row.staff.phone, role: row.staff.role },
+    mustChangePassword: row.staff.mustChangePassword,
     branchId: row.branchId,
     allowedBranchIds: row.staff.branches.map((b) => b.branchId),
   };

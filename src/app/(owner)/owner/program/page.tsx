@@ -8,6 +8,7 @@ import { LoyaltyCard } from '@/components/loyalty-card';
 import { SwitchRow } from '@/components/setting-row';
 import { Button, Card, Field, Notice, Stepper, inputClass } from '@/components/ui';
 import { toProgram, toProgramSave } from '@/lib/api/adapters';
+import { useCan } from '@/lib/api/admin-customers';
 import { ADMIN_KEYS, ALERT_CLASS, isAdminKey, useAdminProgram, useProgramImpact } from '@/lib/api/admin-config';
 import { ApiError, api, isApiError } from '@/lib/api/client';
 import { errorText } from '@/lib/api/messages';
@@ -55,6 +56,7 @@ export default function ProgramPage() {
   const { tx, l, n } = useI18n();
   const { mutate } = useSWRConfig();
   const { staff, loading: sessionLoading } = useSession();
+  const can = useCan();
   const { data, error, isLoading, mutate: refetch } = useAdminProgram();
 
   const [edits, setEdits] = useState<Edits | null>(null);
@@ -66,8 +68,8 @@ export default function ProgramPage() {
   /** The version this screen itself just saved, so the newer version it sees right after saving is not mistaken for someone else's. */
   const ownVersion = useRef<number | null>(null);
 
-  // Only the owner can change the program (MG-08). A manager sees the same screen, read only.
-  const canEdit = staff?.role === 'owner';
+  // Only an admin can change the program (MG-08). A manager sees the same screen, read only.
+  const canEdit = can('program.edit');
   const readOnly = !sessionLoading && !!staff && !canEdit;
   const locked = !canEdit || saving;
 
@@ -176,7 +178,7 @@ export default function ProgramPage() {
       {readOnly && (
         <Notice tone="warn">
           <Lock size={16} className="mr-1.5 inline align-[-2px]" aria-hidden="true" />
-          {tx('শুধু মালিক প্রোগ্রাম বদলাতে পারেন', 'Only the owner can change the program')}
+          {tx('শুধু অ্যাডমিন প্রোগ্রাম বদলাতে পারেন', 'Only an admin can change the program')}
         </Notice>
       )}
       {saved && (
@@ -275,7 +277,7 @@ export default function ProgramPage() {
                 <Field id="min" label={tx('ন্যূনতম কেনাকাটা (৳)', 'Minimum purchase (৳)')} hint={tx('ক্যাশিয়ারের স্ক্রিনে দেখায়', 'Shown on the cashier’s screen')}>
                   <input id="min" type="number" min={0} max={100000} step={10} inputMode="numeric" value={program.minPurchase} onChange={(e) => edit({ minPurchase: Math.min(100_000, Math.max(0, Number(e.target.value) || 0)) })} className={inputClass} />
                 </Field>
-                <Field id="daily" label={tx('দিনে সর্বোচ্চ', 'Daily limit')} hint={tx('এর বেশি দিতে ক্যাশিয়ারকে ম্যানেজারের PIN দিতে হবে', 'A cashier needs a manager’s PIN to go over this')}>
+                <Field id="daily" label={tx('দিনে সর্বোচ্চ', 'Daily limit')} hint={tx('এর বেশি দিতে ম্যানেজারের পাসওয়ার্ড লাগবে', 'Going over this needs a manager’s password')}>
                   <select id="daily" value={program.dailyLimit} onChange={(e) => edit({ dailyLimit: Number(e.target.value) })} className={inputClass}>
                     <option value={1}>{tx('১টি স্ট্যাম্প', '1 stamp')}</option>
                     <option value={2}>{tx('২টি স্ট্যাম্প', '2 stamps')}</option>
@@ -293,7 +295,7 @@ export default function ProgramPage() {
                 </Field>
               </div>
               <div>
-                <SwitchRow icon={<Gift size={18} aria-hidden="true" />} color="#8FE3D8" label={tx('স্বাগতম বোনাস', 'Welcome bonus')} sub={tx('নতুন গ্রাহক যোগ দিলেই ১টি স্ট্যাম্প', '1 free stamp when a customer joins')} checked={program.welcome} onChange={(v) => edit({ welcome: v })} />
+                <SwitchRow icon={<Gift size={18} aria-hidden="true" />} color="#8FE3D8" label={tx('স্বাগতম বোনাস', 'Welcome bonus')} sub={tx('স্টাফ নতুন গ্রাহক যোগ করলে ১টি স্ট্যাম্প। নিজে সাইন আপ করলে নয়।', '1 free stamp when staff add a new customer. Not for people who sign up themselves.')} checked={program.welcome} onChange={(v) => edit({ welcome: v })} />
                 <fieldset disabled={birthdayGone} className={cn('m-0 min-w-0 border-0 p-0', birthdayGone && 'opacity-60')}>
                   <SwitchRow
                     icon={<Cake size={18} aria-hidden="true" />}

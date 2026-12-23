@@ -8,8 +8,9 @@ import { OwnerHeader } from '@/components/owner-header';
 import { Button, Card, IconChip, Segmented, inputClass } from '@/components/ui';
 import { actorRole, sentenceOf, useActivityLog, type ActivityKind, type ActivitySentence } from '@/lib/api/admin-activity';
 import { useAdminStaff } from '@/lib/api/admin-config';
-import { ROLE_TEXT, useAdminBranches, useCan } from '@/lib/api/admin-customers';
+import { ROLE_TEXT, useAdminBranches, useCan, useOpensAnyCustomer } from '@/lib/api/admin-customers';
 import { useSession } from '@/lib/api/session';
+import { seesAllOutlets, type StaffRole } from '@/lib/domain/permissions';
 import { clock, groupLabel } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
 import { cn } from '@/lib/cn';
@@ -24,21 +25,24 @@ const TONE: Record<ActivitySentence['tone'], { chip: string; Icon: LucideIcon }>
 
 /**
  * The activity log (MG-23): everything that happened at the counter and every change made in management, newest first, by day.
- * The owner sees all outlets and can pick one outlet or one staff member; a manager sees their own outlets and their own changes.
+ * An admin sees all outlets and can pick one; a manager or branch owner sees their own outlets and their own changes. Whoever
+ * manages staff can also pick one person.
  */
 export default function ActivityPage() {
   const { tx, l, n } = useI18n();
   const can = useCan();
   const { staff: me } = useSession();
-  const isOwner = can('staff.manage');
+  const opensAnyCustomer = useOpensAnyCustomer();
+  const managesStaff = can('staff.manage');
+  const allOutlets = !!me && seesAllOutlets(me.role.toUpperCase() as StaffRole);
   const [kind, setKind] = useState<ActivityKind>('all');
   const [branch, setBranch] = useState('');
   const [staffId, setStaffId] = useState('');
   const { branches } = useAdminBranches();
-  const { data: staffList } = useAdminStaff(isOwner);
+  const { data: staffList } = useAdminStaff(managesStaff);
   const { items, error, loading, hasMore, loadingMore, loadMore, reload } = useActivityLog({ kind, branch, staff: staffId });
 
-  const outlets = useMemo(() => (isOwner ? branches : branches.filter((b) => me?.allowedBranchIds.includes(b.id))), [branches, isOwner, me]);
+  const outlets = useMemo(() => (allOutlets ? branches : branches.filter((b) => me?.allowedBranchIds.includes(b.id))), [branches, allOutlets, me]);
   const now = Date.now();
   const rows = useMemo(() => items.map((i) => ({ i, s: sentenceOf(i), at: Date.parse(i.at) })), [items]);
   const select = `${inputClass.replace('w-full', '')} h-11 w-auto min-w-[180px] max-w-full`;
@@ -47,7 +51,7 @@ export default function ActivityPage() {
     <>
       <OwnerHeader
         title={tx('অ্যাক্টিভিটি লগ', 'Activity log')}
-        subtitle={isOwner ? tx('কাউন্টারে যা হয়েছে আর ম্যানেজমেন্টে যা বদলানো হয়েছে, নতুনটা আগে', 'What happened at the counter and what was changed in management, newest first') : tx('আপনার আউটলেটের কাজ আর আপনার করা পরিবর্তন', 'Work at your outlets and the changes you made')}
+        subtitle={allOutlets ? tx('কাউন্টারে যা হয়েছে আর ম্যানেজমেন্টে যা বদলানো হয়েছে, নতুনটা আগে', 'What happened at the counter and what was changed in management, newest first') : tx('আপনার আউটলেটের কাজ আর আপনার করা পরিবর্তন', 'Work at your outlets and the changes you made')}
       />
 
       <div className="flex flex-wrap items-center gap-2.5">
@@ -63,11 +67,11 @@ export default function ActivityPage() {
         />
         {outlets.length > 1 && (
           <select aria-label={tx('আউটলেট', 'Outlet')} value={branch} onChange={(e) => setBranch(e.target.value)} className={select}>
-            <option value="">{isOwner ? tx('সব আউটলেট', 'All outlets') : tx('আমার সব আউটলেট', 'All my outlets')}</option>
+            <option value="">{allOutlets ? tx('সব আউটলেট', 'All outlets') : tx('আমার সব আউটলেট', 'All my outlets')}</option>
             {outlets.map((b) => <option key={b.id} value={b.id}>{l(b.name)}</option>)}
           </select>
         )}
-        {isOwner && (staffList?.length ?? 0) > 0 && (
+        {managesStaff && (staffList?.length ?? 0) > 0 && (
           <select aria-label={tx('স্টাফ', 'Staff')} value={staffId} onChange={(e) => setStaffId(e.target.value)} className={select}>
             <option value="">{tx('সব স্টাফ', 'All staff')}</option>
             {staffList!.map((s) => <option key={s.id} value={s.id}>{s.name} · {l(ROLE_TEXT[s.role])}</option>)}
@@ -110,7 +114,7 @@ export default function ActivityPage() {
                     <IconChip color={chip} size={38}><Icon size={18} aria-hidden="true" /></IconChip>
                     <div className="min-w-0 flex-1">
                       <p className="text-[15px] leading-snug">
-                        {s.customerId ? <Link href={`/owner/customers/${s.customerId}`} className="hover:underline">{sentence}</Link> : sentence}
+                        {s.customerId && opensAnyCustomer ? <Link href={`/owner/customers/${s.customerId}`} className="hover:underline">{sentence}</Link> : sentence}
                       </p>
                       <p className="mt-0.5 text-[13px] text-muted">
                         {[role ? l(role) : null, i.branch ? l(i.branch) : null, l(clock(at))].filter(Boolean).join(' · ')}

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { Bell, CreditCard, Gift, MapPin, RefreshCw, Tag, User } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { BrandLogo } from './brand';
@@ -38,6 +38,12 @@ export function CustomerShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (me?.id) void dropForeignSubscription(me.id).catch(() => undefined);
   }, [me?.id]);
+  // The first-time setup comes first, also for someone a cashier added and for customers from before passwords existed.
+  const router = useRouter();
+  const needsSetup = !!me && !me.setupComplete;
+  useEffect(() => {
+    if (needsSetup) router.replace('/setup');
+  }, [needsSetup, router]);
   // Kept here, not in the bar, so hiding it survives visiting the Offers page where the bar is not shown.
   const [barHidden, setBarHidden] = useState(false);
   const isActive = (href: string) => path === href || path.startsWith(href + '/');
@@ -88,10 +94,10 @@ export function CustomerShell({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      {ready && !barHidden && path !== '/offers' && <OfferBar onDismiss={() => setBarHidden(true)} />}
+      {ready && !needsSetup && !barHidden && path !== '/offers' && <OfferBar onDismiss={() => setBarHidden(true)} />}
 
       <main className="mx-auto flex w-full max-w-[1120px] flex-1 flex-col gap-[18px] px-4 pb-8 pt-4 md:px-10">
-        {ready ? (
+        {ready && !needsSetup ? (
           children
         ) : (
           // Wait for the wallet so no screen ever shows an empty card, "0 rewards" or "voucher not found" for a moment.

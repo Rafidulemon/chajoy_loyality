@@ -4,10 +4,12 @@
  * more stamps fit today). Every rule carries its number from the business rules catalogue (section 12).
  */
 
-/** A cashier can undo only straight after adding the stamps (BR-04). "Straight after" is ten minutes unless the owner sets another window. */
+import { can, type StaffRole } from './permissions';
+
+/** A cashier can undo only straight after adding the stamps (BR-04). "Straight after" is ten minutes unless an admin sets another window. */
 export const UNDO_WINDOW_MS = 10 * 60_000;
 
-// How long a card reward lasts and when a customer counts as inactive are the owner's settings (lib/domain/settings.ts).
+// How long a card reward lasts and when a customer counts as inactive are the admin's settings (lib/domain/settings.ts).
 
 export type StampMath = { stamps: number; completed: number };
 
@@ -47,16 +49,16 @@ export type UndoRefusal = 'NOT_A_PURCHASE' | 'ALREADY_UNDONE' | 'COMPLETED_CARD'
 /**
  * BR-04: stamps can be undone only straight after they were added, and never when that action filled the card.
  * Later corrections are manager adjustments with a reason. Extra conditions that keep the ledger honest:
- * it must be the customer's latest entry (nothing happened since), a cashier can only cancel their own, and the card must still hold the stamps.
+ * it must be the customer's latest entry (nothing happened since), a cashier or branch owner can only cancel their own, and the card must still hold the stamps.
  */
 export function checkUndo(input: {
   entry: { count: number; source: string; completedCards: number; createdAt: Date; staffId: string | null };
   alreadyUndone: boolean;
   isLatest: boolean;
   cardStamps: number;
-  actor: { id: string; role: 'CASHIER' | 'MANAGER' | 'OWNER' };
+  actor: { id: string; role: StaffRole };
   now: Date;
-  /** The undo window (the owner's setting); ten minutes unless given. */
+  /** The undo window (the admin's setting); ten minutes unless given. */
   windowMs?: number;
 }): { ok: true } | { ok: false; reason: UndoRefusal } {
   const { entry, actor, now } = input;
@@ -65,7 +67,7 @@ export function checkUndo(input: {
   if (entry.completedCards > 0) return { ok: false, reason: 'COMPLETED_CARD' };
   if (now.getTime() - entry.createdAt.getTime() > (input.windowMs ?? UNDO_WINDOW_MS)) return { ok: false, reason: 'TOO_LATE' };
   if (!input.isLatest) return { ok: false, reason: 'NOT_LATEST' };
-  if (actor.role === 'CASHIER' && entry.staffId !== actor.id) return { ok: false, reason: 'NOT_YOURS' };
+  if (!can(actor.role, 'stamps.adjust') && entry.staffId !== actor.id) return { ok: false, reason: 'NOT_YOURS' };
   if (input.cardStamps < entry.count) return { ok: false, reason: 'CARD_CHANGED' };
   return { ok: true };
 }

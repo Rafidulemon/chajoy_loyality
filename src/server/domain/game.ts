@@ -33,7 +33,7 @@ export async function readGameSettings(tx: Tx = db()): Promise<GameSettings> {
   return gameSettingsFrom(row?.value);
 }
 
-/** Saves the game settings (owner only). The audit log gets the fields that changed, before and after. */
+/** Saves the game settings (admins only). The audit log gets the fields that changed, before and after. */
 export async function saveGameSettings(input: { data: GameSettings; ctx: RequestContext }): Promise<GameSettings> {
   return db().$transaction(async (tx) => {
     const before = await readGameSettings(tx);

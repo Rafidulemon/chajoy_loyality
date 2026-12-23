@@ -8,5 +8,5 @@ import type { MeDto } from '@/lib/contracts/dto';
 /** The signed-in customer's profile. */
 export const GET = customerRoute({}, async ({ customer }): Promise<MeDto> => toMeDto(await db().customer.findUniqueOrThrow({ where: { id: customer.customerId } })));
 
-/** The setup screen and the profile page: name, birthday, offer SMS consent, language. */
+/** The profile page: name, offer SMS consent, language. The date of birth is set once, in /api/me/setup. */
 export const PATCH = customerRoute({ body: profileUpdate }, async ({ customer, body }): Promise<MeDto> => toMeDto(await updateProfile(db(), customer.customerId, body)));

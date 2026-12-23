@@ -9,7 +9,7 @@ import { adjustStampsRequest } from '@/lib/contracts/schemas';
 import type { AdjustResultDto } from '@/lib/contracts/admin';
 
 /**
- * Adjust a customer's stamps by hand, up or down, with a reason (MG-07). A manager or owner only. Adding enough completes the
+ * Adjust a customer's stamps by hand, up or down, with a reason (MG-07). A manager or admin only. Adding enough completes the
  * card and issues a reward voucher; taking away stops at an empty card. It does not count against the daily limit (BR-03).
  */
 export const POST = staffRoute({ permission: 'stamps.adjust', params: z.object({ id: z.uuid() }), body: adjustStampsRequest }, async ({ staff, params, body, requestId }): Promise<AdjustResultDto> => {

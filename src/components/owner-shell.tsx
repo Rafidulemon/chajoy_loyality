@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { CreditCard, Gamepad2, History, LayoutGrid, LogOut, MessageSquare, ScanLine, Settings, ShieldOff, Store, Tag, UserCog, Users, type LucideIcon } from 'lucide-react';
 import { BrandLogo } from './brand';
-import { ChangePinButton } from './change-pin';
+import { ChangePasswordButton } from './change-password';
 import { LoadError, Skeleton } from './owner-feedback';
 import { Toggles } from './toggles';
 import { Button, ButtonLink } from './ui';
@@ -31,21 +31,22 @@ type NavItem = {
 
 /**
  * The menu, by what the server lets each role do (src/lib/domain/permissions.ts). A manager sees Dashboard, Customers, Loyalty card
- * (to look at, the owner edits it), Offers, Outlets (to look at), SMS and the Activity log; the owner also gets Staff and Settings. The server checks every request again.
+ * (to look at, an admin edits it), Offers, Outlets (to look at), SMS and the Activity log. A branch owner sees Dashboard, Customers,
+ * Staff (their cashiers) and the Activity log, all for their own outlets. Admins see everything. The server checks every request again.
  */
 const NAV: NavItem[] = [
   { href: '/owner', bn: 'ড্যাশবোর্ড', en: 'Dashboard', Icon: LayoutGrid, chip: '#7FD8CE', show: 'dashboard.view' },
   { href: '/owner/customers', bn: 'গ্রাহক', en: 'Customers', Icon: Users, chip: '#F5D900', show: 'customers.list' },
-  { href: '/owner/program', bn: 'লয়্যালটি কার্ড', en: 'Loyalty card', Icon: CreditCard, chip: '#FF8A9A', show: 'dashboard.view' },
+  { href: '/owner/program', bn: 'লয়্যালটি কার্ড', en: 'Loyalty card', Icon: CreditCard, chip: '#FF8A9A', show: 'company.view' },
   { href: '/owner/offers', bn: 'অফার', en: 'Offers', Icon: Tag, chip: '#97C334', show: 'offers.manage' },
   { href: '/owner/game', bn: 'গেম ও বিজ্ঞাপন', en: 'Game & ads', Icon: Gamepad2, chip: '#FFD0D6', show: 'ads.manage' },
-  // Managers see the outlets and their hours; only the owner adds or edits them (the page hides the controls).
-  { href: '/owner/outlets', bn: 'আউটলেট', en: 'Outlets', Icon: Store, chip: '#F5D900', show: 'dashboard.view' },
+  // Managers see the outlets and their hours; only an admin adds or edits them (the page hides the controls).
+  { href: '/owner/outlets', bn: 'আউটলেট', en: 'Outlets', Icon: Store, chip: '#F5D900', show: 'company.view' },
   { href: '/owner/staff', bn: 'স্টাফ', en: 'Staff', Icon: UserCog, chip: '#8FE3D8', show: 'staff.manage' },
   { href: '/owner/sms', bn: 'SMS', en: 'SMS', Icon: MessageSquare, chip: '#7FCBFF', show: 'sms.send' },
   { href: '/owner/activity', bn: 'অ্যাক্টিভিটি লগ', en: 'Activity log', Icon: History, chip: '#C5E47D', show: 'audit.view' },
   // A manager has no link here, but can open it to read the settings (the fields are locked).
-  { href: '/owner/settings', bn: 'সেটিংস', en: 'Settings', Icon: Settings, chip: '#B8D4CF', show: 'settings.manage', open: 'dashboard.view' },
+  { href: '/owner/settings', bn: 'সেটিংস', en: 'Settings', Icon: Settings, chip: '#B8D4CF', show: 'settings.manage', open: 'company.view' },
 ];
 
 const roleOf = (staff: StaffMeDto) => staff.role.toUpperCase() as StaffRole;
@@ -84,7 +85,7 @@ function Account({ staff, variant }: { staff: StaffMeDto; variant: 'bar' | 'pane
         <Link href="/cashier/scan" aria-label={tx('ক্যাশিয়ার অ্যাপ', 'Cashier app')} title={tx('ক্যাশিয়ার অ্যাপ', 'Cashier app')} className="flex size-11 items-center justify-center rounded-xl border border-line bg-surface text-ink hover:bg-surface2">
           <ScanLine size={20} aria-hidden="true" />
         </Link>
-        <ChangePinButton variant="icon" />
+        <ChangePasswordButton whose="staff" phone={staff.phone} variant="icon" />
         <button type="button" onClick={out} disabled={busy} aria-label={tx('লগআউট', 'Sign out')} title={tx('লগআউট', 'Sign out')} className="flex size-11 items-center justify-center rounded-xl border border-line bg-surface text-ink hover:bg-surface2 disabled:cursor-not-allowed disabled:text-muted">
           <LogOut size={20} aria-hidden="true" />
         </button>
@@ -103,7 +104,7 @@ function Account({ staff, variant }: { staff: StaffMeDto; variant: 'bar' | 'pane
       </div>
       <div className="flex flex-col gap-2">
         <ButtonLink href="/cashier/scan" variant="secondary" size="sm"><ScanLine size={18} aria-hidden="true" />{tx('ক্যাশিয়ার অ্যাপ', 'Cashier app')}</ButtonLink>
-        <ChangePinButton />
+        <ChangePasswordButton whose="staff" phone={staff.phone} />
         <Button variant="ghost" size="sm" onClick={out} disabled={busy}><LogOut size={18} aria-hidden="true" />{busy ? tx('লগআউট হচ্ছে…', 'Signing out…') : tx('লগআউট', 'Sign out')}</Button>
       </div>
     </div>
@@ -154,14 +155,14 @@ function Frame({ staff, children }: { staff: StaffMeDto | null; children: ReactN
   );
 }
 
-/** Shown in place of the page when this role may not open it (for example a manager on the Staff page). */
+/** Shown in place of the page when this role may not open it (for example a branch owner on the Offers page). */
 function NoAccess() {
   const { tx } = useI18n();
   return (
     <div className="mx-auto flex max-w-md flex-col items-center gap-4 py-16 text-center">
       <span className="flex size-14 items-center justify-center rounded-2xl bg-danger-soft text-danger"><ShieldOff size={28} aria-hidden="true" /></span>
       <h1 className="font-display text-3xl font-bold">{tx('এই পাতায় আপনার প্রবেশাধিকার নেই', 'You do not have access to this page')}</h1>
-      <p className="text-muted">{tx('এটি শুধু মালিকের জন্য। আপনি যা ব্যবহার করতে পারেন তা মেনুতে আছে।', 'This page is for the owner only. The pages you can use are in the menu.')}</p>
+      <p className="text-muted">{tx('আপনার ভূমিকায় এই পাতা খোলা যায় না। আপনি যা ব্যবহার করতে পারেন তা মেনুতে আছে।', 'Your role cannot open this page. The pages you can use are in the menu.')}</p>
       <ButtonLink href="/owner">{tx('ড্যাশবোর্ডে ফিরুন', 'Back to the dashboard')}</ButtonLink>
     </div>
   );
@@ -184,11 +185,11 @@ function CashierBlocked({ staff }: { staff: StaffMeDto }) {
       </header>
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-4 px-4 pb-16 text-center">
         <span className="flex size-14 items-center justify-center rounded-2xl bg-danger-soft text-danger"><ShieldOff size={28} aria-hidden="true" /></span>
-        <h1 className="font-display text-3xl font-bold">{tx('এই অংশটি ম্যানেজার ও মালিকের জন্য', 'This area is for managers and owners')}</h1>
+        <h1 className="font-display text-3xl font-bold">{tx('এই অংশটি ম্যানেজার, ব্রাঞ্চ ওনার ও অ্যাডমিনদের জন্য', 'This area is for managers, branch owners and admins')}</h1>
         <p className="text-muted">
           {tx(
-            `${staff.name} একটি ক্যাশিয়ার অ্যাকাউন্ট, তাই ম্যানেজমেন্ট অ্যাপ খোলা যাবে না। কাউন্টারের কাজ ক্যাশিয়ার অ্যাপে করুন, অথবা ম্যানেজার বা মালিকের অ্যাকাউন্ট দিয়ে লগইন করুন।`,
-            `${staff.name} is a cashier account, so it cannot open the management app. Do counter work in the cashier app, or sign in with a manager or owner account.`,
+            `${staff.name} একটি ক্যাশিয়ার অ্যাকাউন্ট, তাই ম্যানেজমেন্ট অ্যাপ খোলা যাবে না। কাউন্টারের কাজ ক্যাশিয়ার অ্যাপে করুন, অথবা অন্য অ্যাকাউন্ট দিয়ে লগইন করুন।`,
+            `${staff.name} is a cashier account, so it cannot open the management app. Do counter work in the cashier app, or sign in with another account.`,
           )}
         </p>
         <div className="flex flex-wrap justify-center gap-2.5">
@@ -206,13 +207,13 @@ export function OwnerShell({ children }: { children: ReactNode }) {
   // A failed session request (sessionError) is not the same as "signed out": it gets a retry, not a redirect.
   const { staff, loading, error: sessionError, refresh } = useSession();
 
-  // The session ended (or this browser never had a staff session): go to the staff sign-in and come back here afterwards.
+  // The session ended (or this browser never had a staff session), or they still have to set their own password: go to the staff sign-in and come back here afterwards.
   useEffect(() => {
-    if (!loading && !staff && !sessionError) window.location.assign(`/staff/login?next=${encodeURIComponent(path)}`);
+    if (!loading && !sessionError && (!staff || staff.mustChangePassword)) window.location.assign(`/staff/login?next=${encodeURIComponent(path)}`);
   }, [loading, staff, sessionError, path]);
 
   // Until we know who this is, draw the frame with placeholders and no page, so no one else's name or menu flashes and no request starts that this role cannot make.
-  if (!staff) {
+  if (!staff || staff.mustChangePassword) {
     return (
       <Frame staff={null}>
         {sessionError && !loading ? (

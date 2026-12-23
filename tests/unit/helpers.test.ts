@@ -3,7 +3,9 @@ import { toCustomer } from '@/lib/api/adapters';
 import { fromTime, hour12, toTime } from '@/lib/hours';
 import { normalizeVoucherCode } from '@/lib/domain/codes';
 import { formatPhone, maskPhone, normalizePhone, phoneSearchDigits } from '@/lib/domain/phone';
-import { can, seesFullPhone } from '@/lib/domain/permissions';
+import { staffUpdate } from '@/lib/contracts/schemas';
+import { passwordProblem } from '@/lib/domain/password';
+import { can, customerScope, manageableRoles, outletScope, seesFullPhone, type Permission } from '@/lib/domain/permissions';
 import { smsInfo } from '@/lib/domain/sms';
 import { dhakaDateColumn, dhakaDayEnd, dhakaDayKey, dhakaDayStart, dhakaMinuteOfDay } from '@/lib/domain/time';
 
@@ -103,27 +105,73 @@ describe('days in Dhaka', () => {
 });
 
 describe('permissions (MG-22)', () => {
+  const ROLES = ['CASHIER', 'MANAGER', 'BRANCH_OWNER', 'ADMIN', 'SUPER_ADMIN'] as const;
+  const allowed = (p: Permission) => ROLES.filter((r) => can(r, p));
+
   it('lets every role work the counter', () => {
-    for (const role of ['CASHIER', 'MANAGER', 'OWNER'] as const) expect(can(role, 'counter.work')).toBe(true);
+    expect(allowed('counter.work')).toEqual(ROLES);
   });
 
-  it('keeps manual adjustments, offers and SMS from cashiers', () => {
-    for (const p of ['stamps.adjust', 'offers.manage', 'sms.send', 'customers.list', 'dashboard.view', 'limit.override', 'audit.view'] as const) {
-      expect(can('CASHIER', p)).toBe(false);
-      expect(can('MANAGER', p)).toBe(true);
+  it('opens the panel to everyone but cashiers', () => {
+    for (const p of ['customers.list', 'dashboard.view', 'audit.view'] as const) expect(allowed(p)).toEqual(['MANAGER', 'BRANCH_OWNER', 'ADMIN', 'SUPER_ADMIN']);
+  });
+
+  it('keeps adjustments, offers, SMS, overrides and the company setup from cashiers and branch owners', () => {
+    for (const p of ['stamps.adjust', 'offers.manage', 'sms.send', 'limit.override', 'customers.edit', 'company.view', 'ads.manage'] as const) expect(allowed(p)).toEqual(['MANAGER', 'ADMIN', 'SUPER_ADMIN']);
+  });
+
+  it('keeps program rules, outlets, settings and exports for admins', () => {
+    for (const p of ['program.edit', 'outlets.manage', 'customers.export', 'sms.balance', 'settings.manage', 'game.manage'] as const) expect(allowed(p)).toEqual(['ADMIN', 'SUPER_ADMIN']);
+    expect(allowed('staff.manage')).toEqual(['BRANCH_OWNER', 'ADMIN', 'SUPER_ADMIN']);
+  });
+
+  it('never lets anyone manage an account at their own level or above', () => {
+    for (const role of ROLES) for (const target of manageableRoles(role)) expect(ROLES.indexOf(target)).toBeLessThan(ROLES.indexOf(role));
+    expect(manageableRoles('BRANCH_OWNER')).toEqual(['CASHIER']);
+    expect(manageableRoles('MANAGER')).toEqual([]);
+  });
+
+  it('limits everyone but an admin to their own outlets, whatever they ask for', () => {
+    expect(outletScope('ADMIN', [])).toBeNull();
+    expect(outletScope('SUPER_ADMIN', [], 'x')).toEqual(['x']);
+    for (const role of ['MANAGER', 'BRANCH_OWNER'] as const) {
+      expect(outletScope(role, ['a', 'b'])).toEqual(['a', 'b']);
+      expect(outletScope(role, ['a', 'b'], 'b')).toEqual(['b']);
+      expect(outletScope(role, ['a', 'b'], 'x')).toEqual(['a', 'b']);
     }
+    expect(outletScope('BRANCH_OWNER', [])).toEqual([]); // no outlet is nothing, never everything
+    expect(customerScope('BRANCH_OWNER', ['a'])).toEqual(['a']);
+    expect(customerScope('MANAGER', ['a'])).toBeNull();
   });
 
-  it('keeps program rules, staff, outlets and exports for the owner only', () => {
-    for (const p of ['program.edit', 'staff.manage', 'outlets.manage', 'customers.export', 'sms.balance'] as const) {
-      expect(can('MANAGER', p)).toBe(false);
-      expect(can('OWNER', p)).toBe(true);
-    }
+  it('masks phone numbers at the counter for cashiers and branch owners', () => {
+    expect(ROLES.filter(seesFullPhone)).toEqual(['MANAGER', 'ADMIN', 'SUPER_ADMIN']);
+  });
+});
+
+describe('a change to a staff account', () => {
+  it('leaves out what was not sent, so switching someone off does not wipe their email', () => {
+    expect(staffUpdate.parse({ active: false })).toEqual({ active: false });
+    expect(staffUpdate.parse({ email: '' })).toEqual({ email: null });
+    expect(staffUpdate.parse({ email: ' a@example.com ' })).toEqual({ email: 'a@example.com' });
+    expect(staffUpdate.safeParse({ email: 'nope' }).success).toBe(false);
+    expect(staffUpdate.safeParse({}).success).toBe(false);
+  });
+});
+
+describe('new passwords', () => {
+  it('need 8 characters, and at most 100', () => {
+    expect(passwordProblem('abc1234')).toBe('short');
+    expect(passwordProblem('x1'.repeat(51))).toBe('long');
+    expect(passwordProblem('mishti-doi')).toBeNull();
+    expect(passwordProblem('আমার চা জয়')).toBeNull();
   });
 
-  it('masks phone numbers only for cashiers', () => {
-    expect(seesFullPhone('CASHIER')).toBe(false);
-    expect(seesFullPhone('MANAGER')).toBe(true);
+  it('refuse the first guesses and the person\'s own number', () => {
+    for (const p of ['12345678', '87654321', '00000000', '12121212', '12341234', 'abcabcabc', 'Password', 'password123', 'ChaJoy123', '1234567890']) expect(passwordProblem(p), p).toBe('easy');
+    expect(passwordProblem('01712345678', '+8801712345678')).toBe('easy');
+    expect(passwordProblem('my01712345678', '+8801712345678')).toBe('easy');
+    expect(passwordProblem('01712345678', '+8801898765432')).toBeNull();
   });
 });
 

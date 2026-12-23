@@ -17,9 +17,21 @@ const securityHeaders = [
   ...(production ? [{ key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' }] : []),
 ];
 
+/** Addresses from before each kind of account had its own sign-in page, still on printed QR posters and in bookmarks. */
+const moved = [
+  { source: '/login', destination: '/auth/login' },
+  { source: '/signup', destination: '/auth/signup' },
+  { source: '/forgot-password', destination: '/auth/forgot-password' },
+  { source: '/staff/login', destination: '/auth/cashier' },
+  { source: '/owner/:path*', destination: '/admin/:path*' },
+];
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  async redirects() {
+    return moved.map((m) => ({ ...m, permanent: false }));
+  },
   async headers() {
     return [
       { source: '/:path*', headers: securityHeaders },

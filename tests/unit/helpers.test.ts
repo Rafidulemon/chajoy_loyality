@@ -5,6 +5,7 @@ import { normalizeVoucherCode } from '@/lib/domain/codes';
 import { formatPhone, maskPhone, normalizePhone, phoneSearchDigits } from '@/lib/domain/phone';
 import { staffUpdate } from '@/lib/contracts/schemas';
 import { passwordProblem } from '@/lib/domain/password';
+import { landOn, signInPath } from '@/lib/domain/url';
 import { can, customerScope, manageableRoles, outletScope, seesFullPhone, type Permission } from '@/lib/domain/permissions';
 import { smsInfo } from '@/lib/domain/sms';
 import { dhakaDateColumn, dhakaDayEnd, dhakaDayKey, dhakaDayStart, dhakaMinuteOfDay } from '@/lib/domain/time';
@@ -156,6 +157,22 @@ describe('a change to a staff account', () => {
     expect(staffUpdate.parse({ email: ' a@example.com ' })).toEqual({ email: 'a@example.com' });
     expect(staffUpdate.safeParse({ email: 'nope' }).success).toBe(false);
     expect(staffUpdate.safeParse({}).success).toBe(false);
+  });
+});
+
+describe('where signing in leads', () => {
+  it('has a sign-in page for each part of the app', () => {
+    expect(['/cards', '/setup', '/', '/administrator'].map(signInPath)).toEqual(Array(4).fill('/auth/login'));
+    expect(['/cashier/scan', '/cashier'].map(signInPath)).toEqual(Array(2).fill('/auth/cashier'));
+    expect(['/admin', '/admin/staff'].map(signInPath)).toEqual(Array(2).fill('/auth/admin'));
+  });
+
+  it('goes on to the page that was asked for only inside the same part', () => {
+    expect(landOn('/admin/staff', '/admin')).toBe('/admin/staff');
+    expect(landOn('/offers#x', '/cards')).toBe('/offers#x');
+    expect(landOn('/admin/staff', '/cards')).toBe('/cards');
+    expect(landOn('/admin', '/cashier/scan')).toBe('/cashier/scan');
+    for (const bad of [null, '', '/auth/login', 'https://evil.example.com', '//evil.example.com', '/\\evil.example.com']) expect(landOn(bad, '/cards'), String(bad)).toBe('/cards');
   });
 });
 

@@ -4,7 +4,7 @@
  *   npm run db:create-admin -- --phone 01712345678 --name "Rafiq"
  *
  * The password is generated here and printed once. It is stored only as a salted hash, so it cannot be read back later. The
- * super admin signs in at /staff/login with it and a one-time code sent by SMS, and is asked to set their own password.
+ * super admin signs in at /auth/admin with it and a one-time code sent by SMS, and is asked to set their own password.
  *
  *   --promote          make an existing admin (that phone number) the super admin; they keep their password
  *   --reset-password   a super admin who has forgotten the password: a new one, the lockout cleared, signed out everywhere
@@ -31,7 +31,7 @@ async function main() {
   if (outcome === 'promoted') return console.log(`${name} (${phone}) is now the super admin. Their password stays the same, and they were signed out everywhere.`);
   console.log(outcome === 'created' ? `Super admin created: ${name} (${phone})` : `New password set for the super admin ${name} (${phone})`);
   console.log(`First password: ${password}`);
-  console.log('Write it down now: it is not stored anywhere and cannot be shown again. Sign in at /staff/login and set your own.');
+  console.log('Write it down now: it is not stored anywhere and cannot be shown again. Sign in at /auth/admin and set your own.');
 }
 
 main()

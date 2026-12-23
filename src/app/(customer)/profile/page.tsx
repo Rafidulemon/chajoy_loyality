@@ -82,7 +82,7 @@ export default function ProfilePage() {
     setProblem(null);
     try {
       await api.post('/api/me/delete', { confirm: true });
-      window.location.assign('/login');
+      window.location.assign('/auth/login');
     } catch (e) {
       setProblem(errorText(e));
       setBusy(false);

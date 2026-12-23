@@ -14,11 +14,14 @@ vi.mock('next/headers', () => ({
 
 import { verifyPhone } from '@/server/auth/customer';
 import { consumeOtp, issueOtp, OTP_RESEND_SEC, OTP_TTL_SEC } from '@/server/auth/otp';
-import { endSession, readCustomerSession, readStaffSession, revokeAllSessions } from '@/server/auth/session';
-import { approveOverride, changeOwnPassword, completeStaffLogin, loginWithPassword, resolveBranch } from '@/server/auth/staff';
+import { randomUUID } from 'node:crypto';
+import { endSession, readCustomerSession, readStaffSession, revokeAllSessions, startCustomerSession, startStaffSession } from '@/server/auth/session';
+import { approveOverride, changeOwnPassword, completeStaffLogin, loginWithPassword, resolveBranch, switchOutlet } from '@/server/auth/staff';
 import { closeDb, db } from '@/server/db';
 import { requireStaff } from '@/server/auth/guard';
-import { actorOf, makeBranch, makeStaff, uniquePhone } from './helpers';
+import { staffContext } from '@/server/domain/audit';
+import { addStampsAtCounter } from '@/server/domain/stamps';
+import { actorOf, makeBranch, makeCustomer, makeStaff, uniquePhone } from './helpers';
 
 const CODE = '135792'; // DEV_OTP_CODE in vitest.config.mts (fixed OTP mode)
 const PASSWORD = 'mango-lassi-42';
@@ -227,12 +230,40 @@ describe('staff sign-in (CA-18, MG-21)', () => {
     expect(await readStaffSession()).toBeNull();
   });
 
-  it('keeps customer and staff sessions apart, so one person can be both', async () => {
+  it('signs a browser in as one person at a time: the customer goes out when staff sign in, and the reverse', async () => {
+    const cashier = await makeStaff('CASHIER', [branch.id], { password: PASSWORD });
+    const customer = await verifyPhone({ challengeId: (await issueOtp({ purpose: 'CUSTOMER_LOGIN', phone: uniquePhone(), ipHash: null })).challengeId, code: CODE, ...meta });
+    const customerToken = jar.get('cj_c')!;
+
+    await loginWithPassword({ phone: cashier.phone, password: PASSWORD, ...meta });
+    expect([...jar.keys()]).toEqual(['cj_s']);
+    jar.set('cj_c', customerToken); // putting the old cookie back does not help: the session itself was ended
+    expect(await readCustomerSession()).toBeNull();
+
+    const staffToken = jar.get('cj_s')!;
+    await startCustomerSession(customer.customerId, meta);
+    expect([...jar.keys()]).toEqual(['cj_c']);
+    jar.set('cj_s', staffToken);
+    expect(await readStaffSession()).toBeNull();
+  });
+
+  it('never reads one kind of session as the other', async () => {
     const cashier = await makeStaff('CASHIER', [branch.id], { password: PASSWORD });
     await loginWithPassword({ phone: cashier.phone, password: PASSWORD, ...meta });
-    expect(await readCustomerSession()).toBeNull();
     jar.set('cj_c', jar.get('cj_s')!); // a staff token presented as a customer cookie
     expect(await readCustomerSession()).toBeNull();
+  });
+
+  it('turns a cashier away at the management sign-in, but only once the password is right', async () => {
+    const cashier = await makeStaff('CASHIER', [branch.id], { password: PASSWORD });
+    await expect(loginWithPassword({ phone: cashier.phone, password: WRONG, door: 'admin', ...meta })).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
+    await expect(loginWithPassword({ phone: cashier.phone, password: PASSWORD, door: 'admin', ...meta })).rejects.toMatchObject({ code: 'USE_CASHIER_SIGN_IN', status: 403 });
+    expect(await readStaffSession()).toBeNull();
+    // Management may use either door: the counter's to stand in as cashier.
+    for (const [role, outlets] of [['BRANCH_OWNER', [branch.id]], ['ADMIN', []], ['SUPER_ADMIN', []]] as const) {
+      const person = await makeStaff(role, [...outlets], { password: PASSWORD });
+      await expect(loginWithPassword({ phone: person.phone, password: PASSWORD, door: role === 'ADMIN' ? 'admin' : 'cashier', ...meta })).resolves.toMatchObject({ status: 'otp_required' });
+    }
   });
 });
 
@@ -254,6 +285,30 @@ describe('which outlet a session works at', () => {
     await expect(resolveBranch(admin, other.id)).resolves.toBe(other.id);
     await expect(resolveBranch(admin)).resolves.toEqual(expect.any(String));
     await expect(resolveBranch(admin, '00000000-0000-4000-8000-000000000000')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+});
+
+describe('standing in as cashier at another outlet', () => {
+  it('moves an admin to any open outlet and a branch owner among their own, and records stamps there', async () => {
+    const admin = await makeStaff('ADMIN');
+    await startStaffSession(admin.id, branch.id, meta);
+    const session = (await readStaffSession())!;
+    await expect(switchOutlet(session, other.id)).resolves.toMatchObject({ branchId: other.id });
+    expect((await readStaffSession())?.branchId).toBe(other.id);
+    const customer = await makeCustomer();
+    const { entry } = await addStampsAtCounter({ customerId: customer.id, count: 1, idempotencyKey: randomUUID(), actor: { id: admin.id, role: 'ADMIN', branchId: (await readStaffSession())!.branchId } });
+    expect(entry).toMatchObject({ branchId: other.id, staffId: admin.id });
+    await expect(switchOutlet(session, randomUUID())).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+    const owner = await makeStaff('BRANCH_OWNER', [branch.id]);
+    await startStaffSession(owner.id, branch.id, meta);
+    await expect(switchOutlet((await readStaffSession())!, other.id)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('does not log an admin\'s management changes against the outlet their counter is set to', () => {
+    const at = (role: 'ADMIN' | 'BRANCH_OWNER') => staffContext({ staff: { id: 'x', role }, branchId: branch.id }, 'req').branchId;
+    expect(at('ADMIN')).toBeNull();
+    expect(at('BRANCH_OWNER')).toBe(branch.id);
   });
 });
 

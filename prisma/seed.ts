@@ -1,16 +1,15 @@
 /**
- * Seeds the database.
+ * Seeds the database. Run it again any time: nothing is created twice and nothing already there is changed.
  *
- *  1. Reference data, always: ChaJoy's outlets (names, addresses and coordinates from Google Maps; opening hours are
- *     placeholders until ChaJoy supplies them, decision D-06). The default program is created by a migration.
- *     SEED_OUTLETS=refresh also brings existing outlets' names, addresses and coordinates up to date with lib/data.ts.
- *  2. Demo data, in development only: staff in every role, eight customers with a believable history, five offers and an SMS
- *     balance. It is built with the same functions the API uses (writeStamps, redeemVoucher, claimOffer), so every ledger row,
- *     counter and voucher obeys the real rules. Run `npm run db:seed` again any time: nothing is created twice, and demo
- *     customers from before passwords existed get what they are missing.
+ *  1. Outlets, always: names, addresses and coordinates from Google Maps; opening hours are placeholders until ChaJoy
+ *     supplies them (decision D-06). SEED_OUTLETS=refresh also brings existing outlets' names, addresses and coordinates up
+ *     to date with lib/data.ts. The default program is created by a migration.
+ *  2. Outside production, the accounts to start with: the super admin and the admin, on the real numbers given in
+ *     SEED_SUPER_ADMIN_PHONE and SEED_ADMIN_PHONE (kept out of this file, which is public), and four branch owners with two
+ *     cashiers each on dummy numbers. Then eight dummy customers with a few weeks of visits, five sample offers and an SMS
+ *     balance. The visits go through the same functions the API uses, so every stamp, card and voucher obeys the real rules.
  *
- * Demo phone numbers are +880 1700-0000NN for staff and +880 1700-000NNN for customers. In development nothing is ever sent
- * to them (the SMS provider is the console and OTP_MODE=fixed). Everyone's password is SEED_PASSWORD from .env.local.
+ * Everyone's first password is SEED_PASSWORD from .env.local. The two real accounts must replace it when they first sign in.
  *
  * Run with: npm run db:seed
  */
@@ -18,19 +17,17 @@ import { config as loadEnv } from 'dotenv';
 
 loadEnv({ path: ['.env.local', '.env'], quiet: true });
 
-import { closeDb, db, lockCard, type Tx } from '@/server/db';
+import { closeDb, db, lockCard } from '@/server/db';
 import { env } from '@/server/env';
 import { hashPassword } from '@/server/crypto';
 import { createCustomer } from '@/server/domain/customers';
 import { writeStamps } from '@/server/domain/ledger';
-import { claimOffer } from '@/server/domain/offers';
 import { getProgram } from '@/server/domain/program';
 import { redeemVoucher } from '@/server/domain/vouchers';
-import { addDays, DAY } from '@/lib/domain/time';
 import type { StaffRole } from '@/lib/domain/permissions';
+import { normalizePhone } from '@/lib/domain/phone';
+import { addDays, dhakaDayStart } from '@/lib/domain/time';
 import { branches as sampleBranches, offers as sampleOffers } from '@/lib/data';
-
-const HOUR = 3_600_000;
 
 async function seedBranches() {
   const refresh = process.env.SEED_OUTLETS === 'refresh';
@@ -60,184 +57,133 @@ async function seedBranches() {
   console.log(`outlets: ${sampleBranches.length}${refresh ? ' (names, addresses and coordinates refreshed)' : ''}`);
 }
 
-// ---------------------------------------------------------------------------------------------
-// Demo data
-// ---------------------------------------------------------------------------------------------
+type StaffSpec = { phone: string; name: string; role: StaffRole; outlet?: string; /** Must set their own password first. */ firstPassword?: boolean };
 
-type StaffSpec = { phone: string; name: string; role: StaffRole; branches: string[]; active?: boolean; email?: string; /** Still has to set their own password. */ firstPassword?: boolean };
-
-const STAFF: StaffSpec[] = [
-  { phone: '+8801700000006', name: 'Nadia', role: 'SUPER_ADMIN', branches: [], email: 'nadia@example.com' },
-  { phone: '+8801700000001', name: 'Rafiq', role: 'ADMIN', branches: [] },
-  { phone: '+8801700000007', name: 'Kamal', role: 'BRANCH_OWNER', branches: ['mirpur-10'], email: 'kamal@example.com' },
-  { phone: '+8801700000009', name: 'Farid', role: 'BRANCH_OWNER', branches: ['mohammadpur'] },
-  { phone: '+8801700000002', name: 'Sohel', role: 'MANAGER', branches: ['mohammadpur'] },
-  { phone: '+8801700000003', name: 'Rakib', role: 'CASHIER', branches: ['mirpur-10'] },
-  { phone: '+8801700000004', name: 'Mitu', role: 'CASHIER', branches: ['mirpur-10'] },
-  { phone: '+8801700000008', name: 'Shuvo', role: 'CASHIER', branches: ['mohammadpur'] },
-  { phone: '+8801700000005', name: 'Jui', role: 'CASHIER', branches: ['rampura'], active: false },
-  { phone: '+8801700000010', name: 'Rumi', role: 'CASHIER', branches: ['mirpur-10'], firstPassword: true },
+/** Each outlet that has staff in the demo: its branch owner and two cashiers. Dummy numbers, +880 1700-0000NN: nothing is ever sent to them. */
+const TEAMS = [
+  { outlet: 'mirpur-10', owner: 'Kamal', cashiers: ['Rakib', 'Mitu'] },
+  { outlet: 'mohammadpur', owner: 'Farid', cashiers: ['Shuvo', 'Tania'] },
+  { outlet: 'uttara-bns', owner: 'Nasrin', cashiers: ['Imran', 'Sumi'] },
+  { outlet: 'badda', owner: 'Habib', cashiers: ['Rumi', 'Babul'] },
 ];
+const dummy = (n: number) => `+88017000000${n}`;
 
-/** The hash of the demo password, shared by the demo staff and customers. */
-async function demoPasswordHash(): Promise<string> {
-  const password = process.env.SEED_PASSWORD || process.env.SEED_STAFF_PIN;
-  if (!password || password.length < 6) throw new Error('Set SEED_PASSWORD (8 or more characters) in .env.local so the demo staff and customers can sign in');
-  return hashPassword(password);
+/** An account on a real number from the environment, or nothing when it is not set. */
+function realAccount(variable: string, role: StaffRole, name: string): StaffSpec[] {
+  const value = process.env[variable];
+  if (!value) {
+    console.log(`${variable} is not set: no ${name.toLowerCase()} was added`);
+    return [];
+  }
+  const phone = normalizePhone(value);
+  if (!phone) throw new Error(`${variable} is not a valid Bangladeshi mobile number`);
+  return [{ phone, name, role, firstPassword: true }];
 }
 
 async function seedStaff(passwordHash: string) {
-  const slugToId = new Map((await db().branch.findMany({ select: { id: true, slug: true } })).map((b) => [b.slug, b.id]));
+  const staff: StaffSpec[] = [
+    ...realAccount('SEED_SUPER_ADMIN_PHONE', 'SUPER_ADMIN', 'Super Admin'),
+    ...realAccount('SEED_ADMIN_PHONE', 'ADMIN', 'Admin'),
+    ...TEAMS.map((t, i) => ({ phone: dummy(11 + i), name: t.owner, role: 'BRANCH_OWNER' as const, outlet: t.outlet })),
+    ...TEAMS.flatMap((t) => t.cashiers.map((name) => ({ name, outlet: t.outlet }))).map((c, i) => ({ ...c, phone: dummy(21 + i), role: 'CASHIER' as const })),
+  ];
+
+  const outletId = new Map((await db().branch.findMany({ select: { id: true, slug: true } })).map((b) => [b.slug, b.id]));
   let made = 0;
-  for (const s of STAFF) {
-    const existing = await db().staff.findUnique({ where: { phone: s.phone }, select: { id: true } });
-    if (existing) continue;
+  for (const s of staff) {
+    if (await db().staff.findUnique({ where: { phone: s.phone }, select: { id: true } })) continue;
     await db().staff.create({
       data: {
         phone: s.phone,
         name: s.name,
-        email: s.email ?? null,
         role: s.role,
-        active: s.active ?? true,
         passwordHash,
         passwordChangedAt: s.firstPassword ? null : new Date(),
         mustChangePassword: s.firstPassword ?? false,
-        branches: { create: s.branches.map((slug) => ({ branchId: slugToId.get(slug)! })) },
+        branches: { create: s.outlet ? [{ branchId: outletId.get(s.outlet)! }] : [] },
       },
     });
     made += 1;
   }
-  console.log(`staff: ${made} new, ${STAFF.length - made} already there`);
+  console.log(`staff: ${made} new, ${staff.length - made} already there`);
 }
 
 type CustomerSpec = {
+  /** The last three digits of the dummy number, +880 1700-000NNN. */
+  no: number;
   name: string;
-  phone: string;
   language: 'EN' | 'BN';
   birthday: string;
   smsConsent: boolean;
-  home: string;
-  /** Signed up by themself (no welcome stamp) instead of being added by a cashier at `home`. */
+  /** Where they go. A cashier of this outlet added them, unless they signed up themself. */
+  outlet: string;
   self?: boolean;
-  /** Added by a cashier and not opened the app yet: no date of birth and no password. */
-  notSetUp?: boolean;
-  /** How many days ago they joined. 0 = today. */
-  joined: number;
-  /** Counter visits and the purchase stamps over them (at most 2 per visit, the program's daily limit). */
+  /** Visits so far, one stamp each and four days apart, and how many days ago the last one was. */
   visits: number;
-  stamps: number;
-  /** How many days ago the last visit was. */
   last: number;
 };
 
+/** Two at each outlet with staff: a reward used, one waiting, cards part way, one who stopped coming and one who has not been in yet. */
 const CUSTOMERS: CustomerSpec[] = [
-  { name: 'Tanvir Ahmed', phone: '+8801700000101', language: 'EN', birthday: '1996-03-12', smsConsent: true, home: 'mirpur-10', joined: 190, visits: 23, stamps: 46, last: 2 },
-  { name: 'Nusrat Jahan', phone: '+8801700000102', language: 'BN', birthday: '2001-07-30', smsConsent: true, home: 'mirpur-10', joined: 140, visits: 17, stamps: 29, last: 0 },
-  { name: 'Sakib Hasan', phone: '+8801700000103', language: 'EN', birthday: '1994-02-08', smsConsent: false, home: 'mirpur-10', notSetUp: true, joined: 0, visits: 0, stamps: 0, last: 0 },
-  { name: 'Farhana Islam', phone: '+8801700000104', language: 'BN', birthday: '1989-12-21', smsConsent: true, home: 'mohammadpur', joined: 160, visits: 17, stamps: 33, last: 5 },
-  { name: 'Rashed Karim', phone: '+8801700000105', language: 'EN', birthday: '1992-05-16', smsConsent: true, home: 'mirpur-10', joined: 90, visits: 12, stamps: 19, last: 1 },
-  { name: 'Mehedi Hasan', phone: '+8801700000106', language: 'EN', birthday: '1998-09-03', smsConsent: false, home: 'rampura', joined: 100, visits: 2, stamps: 2, last: 41 },
-  { name: 'Tasnim Rahman', phone: '+8801700000107', language: 'BN', birthday: '1999-11-14', smsConsent: true, home: 'uttara-bns', self: true, joined: 80, visits: 9, stamps: 15, last: 3 },
-  { name: 'Arif Chowdhury', phone: '+8801700000108', language: 'EN', birthday: '1986-01-27', smsConsent: true, home: 'badda', self: true, joined: 75, visits: 1, stamps: 1, last: 52 },
+  { no: 101, name: 'Tanvir Ahmed', language: 'EN', birthday: '1996-03-12', smsConsent: true, outlet: 'mirpur-10', visits: 12, last: 2 },
+  { no: 102, name: 'Nusrat Jahan', language: 'BN', birthday: '2001-07-30', smsConsent: true, outlet: 'mirpur-10', visits: 6, last: 1 },
+  { no: 103, name: 'Farhana Islam', language: 'BN', birthday: '1989-12-21', smsConsent: true, outlet: 'mohammadpur', visits: 9, last: 3 },
+  { no: 104, name: 'Rashed Karim', language: 'EN', birthday: '1992-05-16', smsConsent: false, outlet: 'mohammadpur', visits: 3, last: 5 },
+  { no: 105, name: 'Tasnim Rahman', language: 'BN', birthday: '1999-11-14', smsConsent: true, outlet: 'uttara-bns', visits: 8, last: 4 },
+  { no: 106, name: 'Mehedi Hasan', language: 'EN', birthday: '1998-09-03', smsConsent: false, outlet: 'uttara-bns', visits: 2, last: 45 },
+  { no: 107, name: 'Arif Chowdhury', language: 'EN', birthday: '1986-01-27', smsConsent: true, outlet: 'badda', self: true, visits: 4, last: 2 },
+  { no: 108, name: 'Sadia Akter', language: 'BN', birthday: '2003-06-18', smsConsent: true, outlet: 'badda', self: true, visits: 0, last: 1 },
 ];
 
-/** Spreads `stamps` over `visits`, at most 2 each, front-loading the extras. [2,2,1,1,1] for 5 visits and 7 stamps. */
-function schedule(visits: number, stamps: number): number[] {
-  if (visits === 0) return [];
-  if (stamps > visits * 2 || stamps < visits) throw new Error(`cannot spread ${stamps} stamps over ${visits} visits`);
-  const out = Array<number>(visits).fill(1);
-  for (let extra = stamps - visits, i = 0; extra > 0; extra--, i++) out[i] += 1;
-  return out;
-}
+/** 3 pm in Dhaka, `daysAgo` days before `now`. */
+const afternoon = (now: Date, daysAgo: number) => new Date(addDays(dhakaDayStart(now), -daysAgo).getTime() + 15 * 3_600_000);
 
-/** 14:00 Dhaka time on the day `daysAgo` days before `now`, plus a few minutes so rows on one day are ordered. Never in the future. */
-const dhakaAfternoon = (now: Date, daysAgo: number, minutes = 0) => {
-  const d = new Date(now.getTime() - daysAgo * DAY);
-  const at = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 8, minutes, 0));
-  return at.getTime() > now.getTime() ? new Date(now.getTime() - (50 - Math.min(minutes, 45)) * 60_000) : at;
-};
-
-type Ids = { branch: Map<string, string>; /** Active cashiers by outlet. */ cashier: Map<string, string[]>; /** Anyone who was ever a cashier there. */ creator: Map<string, string>; passwordHash: string };
-
-/** What the first-time setup saves, for the demo customers who have done it. */
-const setupOf = (spec: CustomerSpec, ids: Ids, at: Date) => ({ birthday: new Date(`${spec.birthday}T00:00:00.000Z`), passwordHash: ids.passwordHash, passwordChangedAt: at, profileCompletedAt: at });
-
-/**
- * A demo customer made by an older seed, before passwords and before "who opened the account" meant anything: gives them a
- * password, a date of birth if they have none, and the outlet and cashier of a customer added at the counter. Their stamps are
- * not touched. Does nothing to one who has a password already.
- */
-async function updateDemoCustomer(existing: { id: string; birthday: Date | null }, spec: CustomerSpec, ids: Ids, now: Date) {
-  const homeId = ids.branch.get(spec.home)!;
-  await db().customer.update({
-    where: { id: existing.id },
-    data: {
-      ...setupOf(spec, ids, now),
-      ...(existing.birthday ? { birthday: existing.birthday } : {}),
-      ...(spec.self ? {} : { joinedVia: 'COUNTER', joinedBranchId: homeId, createdById: ids.creator.get(homeId) ?? null }),
-    },
-  });
-}
-
-async function seedDemoCustomer(spec: CustomerSpec, now: Date, ids: Ids): Promise<'new' | 'updated' | 'there'> {
-  const existing = await db().customer.findUnique({ where: { phone: spec.phone }, select: { id: true, birthday: true, passwordHash: true } });
-  if (existing) {
-    if (existing.passwordHash || spec.notSetUp) return 'there';
-    await updateDemoCustomer(existing, spec, ids, now);
-    return 'updated';
-  }
-
-  const homeId = ids.branch.get(spec.home)!;
-  const otherIds = [...ids.branch.values()].filter((id) => id !== homeId);
-  const cashiersAt = (branchId: string) => ids.cashier.get(branchId) ?? [];
-  const joinedAt = dhakaAfternoon(now, spec.joined, 0);
-  const creatorId = ids.creator.get(homeId) ?? null;
+async function seedCustomer(spec: CustomerSpec, now: Date, passwordHash: string): Promise<boolean> {
+  const phone = `+8801700000${spec.no}`;
+  if (await db().customer.findUnique({ where: { phone }, select: { id: true } })) return false;
+  const branch = await db().branch.findUniqueOrThrow({ where: { slug: spec.outlet }, select: { id: true } });
+  const cashier = await db().staff.findFirstOrThrow({ where: { role: 'CASHIER', active: true, branches: { some: { branchId: branch.id } } }, orderBy: { phone: 'asc' }, select: { id: true } });
+  const joinedAt = afternoon(now, spec.last + spec.visits * 4);
 
   const customerId = await db().$transaction(
-    async (tx: Tx) => {
+    async (tx) => {
       const program = await getProgram(tx);
-      const created = await createCustomer(tx, {
-        phone: spec.phone,
+      const { customer } = await createCustomer(tx, {
+        phone,
         name: spec.name,
-        joinedVia: spec.self ? 'SELF' : 'COUNTER',
-        smsConsent: spec.smsConsent,
         language: spec.language,
-        createdById: spec.self ? null : creatorId,
-        branchId: spec.self ? null : homeId,
+        smsConsent: spec.smsConsent,
+        joinedVia: spec.self ? 'SELF' : 'COUNTER',
+        createdById: spec.self ? null : cashier.id,
+        branchId: spec.self ? null : branch.id,
         at: joinedAt,
       });
-      const customerId = created.customer.id;
-      if (!spec.notSetUp) await tx.customer.update({ where: { id: customerId }, data: setupOf(spec, ids, joinedAt) });
-      await lockCard(tx, customerId);
-
-      const perVisit = schedule(spec.visits, spec.stamps);
-      const firstDay = Math.max(spec.joined - 1, spec.last);
-      for (let i = 0; i < perVisit.length; i++) {
-        const daysAgo = perVisit.length === 1 ? spec.last : Math.round(firstDay - (i * (firstDay - spec.last)) / (perVisit.length - 1));
-        const at = dhakaAfternoon(now, daysAgo, 5 + (i % 40));
-        const branchId = i % 5 === 4 ? otherIds[i % otherIds.length] : homeId; // BR-05: stamps count at every outlet
-        const staffId = cashiersAt(branchId)[i % Math.max(1, cashiersAt(branchId).length)] ?? creatorId;
-        const card = await tx.card.findUniqueOrThrow({ where: { customerId } });
-        await writeStamps(tx, { customerId, card, program, delta: perVisit[i], source: 'PURCHASE', at, branchId, staffId, visit: true });
+      // What the first-time setup saves, so they can sign in.
+      await tx.customer.update({ where: { id: customer.id }, data: { birthday: new Date(`${spec.birthday}T00:00:00.000Z`), passwordHash, passwordChangedAt: joinedAt, profileCompletedAt: joinedAt } });
+      for (let i = spec.visits - 1; i >= 0; i--) {
+        await lockCard(tx, customer.id);
+        const card = await tx.card.findUniqueOrThrow({ where: { customerId: customer.id } });
+        await writeStamps(tx, { customerId: customer.id, card, program, delta: 1, source: 'PURCHASE', at: afternoon(now, spec.last + i * 4), branchId: branch.id, staffId: cashier.id, visit: true });
       }
-      return customerId;
+      return customer.id;
     },
-    { maxWait: 20_000, timeout: 180_000 },
+    { maxWait: 20_000, timeout: 120_000 },
   );
 
-  // Rewards: redeem every second old voucher a few days after it was issued, keep the newest, and let any that were left
-  // for more than 30 days lapse, so the Rewards screen has ready, used and expired vouchers to show.
-  const vouchers = await db().voucher.findMany({ where: { customerId, source: 'CARD' }, orderBy: { issuedAt: 'asc' } });
-  const cashier = cashiersAt(homeId)[0] ?? creatorId;
-  for (let j = 0; j < vouchers.length - 1; j++) {
-    if (j % 2 !== 0 || !cashier) continue;
-    const v = vouchers[j];
-    const at = new Date(v.issuedAt.getTime() + 5 * DAY);
-    if (at.getTime() > now.getTime()) continue;
-    const choices = Array.isArray(v.choices) ? (v.choices as { id: string }[]) : [];
-    await redeemVoucher({ voucherId: v.id, itemId: choices[j % Math.max(1, choices.length)]?.id ?? null, actor: { id: cashier, role: 'CASHIER', branchId: homeId }, at });
+  // Somebody who came back after filling a card has already had that reward.
+  const reward = await db().voucher.findFirst({ where: { customerId, source: 'CARD' }, orderBy: { issuedAt: 'asc' } });
+  const lastVisit = afternoon(now, spec.last);
+  if (reward && reward.issuedAt < lastVisit) {
+    const [item] = reward.choices as { id: string }[];
+    await redeemVoucher({ voucherId: reward.id, itemId: item?.id ?? null, actor: { id: cashier.id, role: 'CASHIER', branchId: branch.id }, at: lastVisit });
   }
-  return 'new';
+  return true;
+}
+
+async function seedCustomers(now: Date, passwordHash: string) {
+  let made = 0;
+  for (const spec of CUSTOMERS) if (await seedCustomer(spec, now, passwordHash)) made += 1;
+  console.log(`customers: ${made} new, ${CUSTOMERS.length - made} already there`);
 }
 
 async function seedOffers(now: Date) {
@@ -269,45 +215,18 @@ async function seedOffers(now: Date) {
   console.log(`offers: ${sampleOffers.length}`);
 }
 
-async function seedDemo() {
-  if (env().NODE_ENV === 'production') throw new Error('Demo data is for development only and is refused in production');
-  const now = new Date();
-  const passwordHash = await demoPasswordHash();
-  await seedStaff(passwordHash);
-
-  const branchRows = await db().branch.findMany({ select: { id: true, slug: true } });
-  const staffRows = await db().staff.findMany({ where: { role: 'CASHIER' }, select: { id: true, active: true, branches: { select: { branchId: true } } }, orderBy: { createdAt: 'asc' } });
-  const ids: Ids = { branch: new Map(branchRows.map((b) => [b.slug, b.id])), cashier: new Map(), creator: new Map(), passwordHash };
-  for (const s of staffRows) {
-    for (const { branchId } of s.branches) {
-      if (s.active) ids.cashier.set(branchId, [...(ids.cashier.get(branchId) ?? []), s.id]);
-      if (!ids.creator.has(branchId)) ids.creator.set(branchId, s.id);
-    }
-  }
-
-  await seedOffers(now);
-
-  const count = { new: 0, updated: 0, there: 0 };
-  for (const spec of CUSTOMERS) count[await seedDemoCustomer(spec, now, ids)] += 1;
-  console.log(`demo customers: ${count.new} new, ${count.updated} brought up to date, ${count.there} already there`);
-
-  // Tanvir claims the free-topping offer a few days ago, so his Rewards screen has an offer voucher.
-  const tanvir = await db().customer.findUnique({ where: { phone: CUSTOMERS[0].phone }, select: { id: true } });
-  const topping = await db().offer.findFirst({ where: { kind: 'VOUCHER', deletedAt: null } });
-  if (tanvir && topping && !(await db().offerClaim.findUnique({ where: { offerId_customerId: { offerId: topping.id, customerId: tanvir.id } } }))) {
-    await claimOffer({ customerId: tanvir.id, offerId: topping.id, at: addDays(now, -3) });
-  }
-
-  await db().setting.upsert({ where: { key: 'sms.balance' }, create: { key: 'sms.balance', value: 500 }, update: {} });
-}
-
 async function main() {
   await seedBranches();
-  if (process.env.SEED_DEMO === '0') {
-    console.log('demo data skipped (SEED_DEMO=0)');
-  } else {
-    await seedDemo();
-  }
+  if (process.env.SEED_DEMO === '0') return console.log('accounts and offers skipped (SEED_DEMO=0)');
+  if (env().NODE_ENV === 'production') throw new Error('The seeded accounts share one password, so they are refused in production. Use npm run db:create-admin there');
+  const password = process.env.SEED_PASSWORD || process.env.SEED_STAFF_PIN;
+  if (!password || password.length < 6) throw new Error('Set SEED_PASSWORD (8 or more characters) in .env.local so the seeded people can sign in');
+  const passwordHash = await hashPassword(password);
+  const now = new Date();
+  await seedStaff(passwordHash);
+  await seedCustomers(now, passwordHash);
+  await seedOffers(now);
+  await db().setting.upsert({ where: { key: 'sms.balance' }, create: { key: 'sms.balance', value: 500 }, update: {} });
 }
 
 main()

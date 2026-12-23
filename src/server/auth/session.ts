@@ -9,8 +9,8 @@ import { readSettings } from '../domain/settings';
  * Sessions. After sign-in the browser holds a random 256-bit token in an httpOnly cookie; the database holds only its
  * SHA-256, so a leaked table cannot be replayed, and a session can be ended from the server (sign out everywhere, MG-21).
  *
- * Customers and staff use separate cookies. One phone can be both (a cashier who is also a member) without the two
- * identities ever mixing: the customer API only reads the customer cookie, the staff API only the staff cookie.
+ * A browser is signed in as one person in one role: starting a session of either kind ends the one of the other kind in the
+ * same browser. The two kinds still use separate cookies, so the customer API can never read a staff session or the reverse.
  *
  * - Customer: stays signed in for 90 days ("You'll stay logged in on this phone").
  * - Staff: 12 hours, and also ends after 30 minutes without a request (CA-18, lock on inactivity). With "Remember me on
@@ -49,6 +49,8 @@ async function setCookie(kind: SessionKind, token: string, maxAgeSec: number) {
 }
 
 export async function startCustomerSession(customerId: string, meta: Meta, now = new Date()) {
+  await endSession('staff', now);
+  await endSession('customer', now); // the session this browser had before, so it does not stay usable
   const token = randomToken();
   const maxAge = CUSTOMER_DAYS * 86_400;
   await db().session.create({
@@ -59,6 +61,8 @@ export async function startCustomerSession(customerId: string, meta: Meta, now =
 
 export async function startStaffSession(staffId: string, branchId: string | null, meta: Meta, opts: { remember?: boolean; now?: Date } = {}) {
   const now = opts.now ?? new Date();
+  await endSession('customer', now);
+  await endSession('staff', now);
   const token = randomToken();
   const maxAge = opts.remember ? STAFF_REMEMBERED_DAYS * 86_400 : STAFF_HOURS * 3600;
   // The idle time is an admin's setting; a session keeps the value it started with.
@@ -134,6 +138,11 @@ export async function endSession(kind: SessionKind, now = new Date()) {
   const token = await tokenFromCookie(kind);
   if (token) await db().session.updateMany({ where: { tokenHash: sha256(token), revokedAt: null }, data: { revokedAt: now } });
   (await cookies()).set(cookieName(kind), '', { httpOnly: true, secure: production(), sameSite: 'lax', path: '/', maxAge: 0 });
+}
+
+/** Moves a staff session to another outlet: what they do at the counter from now on is recorded there. */
+export async function moveStaffSession(sessionId: string, branchId: string) {
+  await db().session.update({ where: { id: sessionId }, data: { branchId } });
 }
 
 /** Signs a person out of every device (MG-21). */

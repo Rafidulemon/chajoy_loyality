@@ -13,7 +13,7 @@ cd "D:\My projects\chaJoy_loyality"
 npm install                 # also runs `prisma generate`
 cp .env.example .env.local  # then fill it in, see Configuration
 npm run db:deploy           # applies the migrations
-npm run db:seed             # outlets, the default program and, in development, demo staff, customers and offers
+npm run db:seed             # outlets, and in development the staff, dummy customers and sample offers
 npm run dev                 # http://localhost:3000
 ```
 
@@ -34,7 +34,8 @@ Everything secret lives in `.env.local` (git-ignored). The server checks it on f
 | `SMS_PROVIDER` | `console` prints messages on the server instead of sending them. The only provider so far, and refused in production unless `DEMO_MODE=on` (see Before going live). |
 | `DEMO_MODE` | `on` marks a deployed copy as a **demo** (see "A demo deployment" below). Leave it out everywhere else. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | "Continue with Google" for customers. Both or none, see "Google sign-in" below. Without them the button is hidden (in development it shows, switched off). |
-| `SEED_PASSWORD` | The password the seed gives the demo staff and customers (8 or more characters). An older `SEED_STAFF_PIN` is used when this is not set. |
+| `SEED_PASSWORD` | The password the seed gives the staff accounts it makes (8 or more characters). An older `SEED_STAFF_PIN` is used when this is not set. |
+| `SEED_SUPER_ADMIN_PHONE`, `SEED_ADMIN_PHONE` | The mobile numbers of the first super admin and admin that the seed makes. Left out, it makes neither. |
 | `CRON_SECRET` | Lets the scheduler call `/api/cron/sms` and `/api/cron/cleanup`. Without it those routes are off. |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Web push (notifications on customers' phones). All three or none: make a pair with `npm run push:keys` and use a real contact for the subject (`mailto:` or `https://`). Without them the push switch is hidden. |
 | `DB_POOL_MAX` | Connections per server instance (default 5). |
@@ -63,46 +64,47 @@ Until an SMS gateway is connected, a deployed copy (Vercel counts every deployme
 | `DEV_OTP_CODE` | A 6-digit code of your own, shared only with the people trying the demo |
 | `DATABASE_URL`, `AUTH_SECRET` | As in Configuration (`APP_ORIGIN` too, set to the site's https address) |
 
-Then redeploy. Every page shows a "Demo version" strip, the sign-in screens say no SMS was sent, and `/` opens the three-app chooser. **Anyone who knows the code can open any customer's account with just a phone number** (staff still need their password as well), so a demo must only ever hold demo data: point it at a demo database, never at one with real customers. The database needs the migrations (`npm run db:deploy`) and, for the demo accounts below, the seed run from a development machine against it (`npm run db:seed`; the seed adds demo people only outside production). Remove `DEMO_MODE`, `OTP_MODE` and `DEV_OTP_CODE` before real customers sign up. To try a production build of the demo locally, use the `chajoy-prod-demo` entry in `.claude/launch.json` after `npm run build`.
+Then redeploy. Every page shows a "Demo version" strip, the sign-in screens say no SMS was sent, and `/` opens the customer sign-in. **Anyone who knows the code can open any customer's account with just a phone number** (staff still need their password as well), so a demo must only ever hold demo data: point it at a demo database, never at one with real customers. The database needs the migrations (`npm run db:deploy`) and, for the demo accounts below, the seed run from a development machine against it (`npm run db:seed`; the seed adds demo people only outside production). Remove `DEMO_MODE`, `OTP_MODE` and `DEV_OTP_CODE` before real customers sign up. To try a production build of the demo locally, use the `chajoy-prod-demo` entry in `.claude/launch.json` after `npm run build`.
 
-### Demo accounts (development)
+### Accounts from the seed (development)
 
-`npm run db:seed` adds these, built through the same functions the API uses, so every stamp, voucher and counter obeys the real rules. Nothing is ever sent to these numbers.
+`npm run db:seed` adds these accounts. The customers come with a few weeks of visits, made through the same functions the API uses, so every stamp, card and voucher obeys the real rules. Everyone's password is `SEED_PASSWORD` (or the older `SEED_STAFF_PIN`) and the code is `DEV_OTP_CODE`, both from `.env.local`. Nothing is ever sent to the dummy numbers.
 
-Everyone's password is `SEED_PASSWORD` (or the older `SEED_STAFF_PIN`) from `.env.local`; the code is `DEV_OTP_CODE`.
-
-| Who | Number | Signs in with |
+| Who | Number | Outlet |
 |---|---|---|
-| Customer Tanvir (and `…0102`, `…0104` to `…0108`) | +880 1700-000101 | Password |
-| Customer Sakib, added by a cashier today | +880 1700-000103 | Nothing yet: sign up with the number and the code, then the first-time setup |
-| Super admin Nadia | +880 1700-000006 | Password, then the code |
-| Admin Rafiq (all outlets) | +880 1700-000001 | Password, then the code |
-| Branch owner Kamal (Mirpur 10) | +880 1700-000007 | Password, then the code |
-| Branch owner Farid (Mohammadpur) | +880 1700-000009 | Password, then the code |
-| Manager Sohel (Mohammadpur) | +880 1700-000002 | Password, then the code |
-| Cashiers Rakib and Mitu (Mirpur 10), Shuvo (Mohammadpur) | +880 1700-000003, `…0004`, `…0008` | Password only |
-| Cashier Rumi (Mirpur 10), never signed in | +880 1700-000010 | Password, then sets their own |
-| Cashier Jui (Rampura, switched off) | +880 1700-000005 | Cannot sign in |
+| Super admin | `SEED_SUPER_ADMIN_PHONE` in `.env.local` | All. Sets their own password at the first sign-in |
+| Admin | `SEED_ADMIN_PHONE` in `.env.local` | All. Sets their own password at the first sign-in |
+| Branch owners Kamal, Farid, Nasrin, Habib | +880 1700-000011 to `…0014` | Mirpur 10, Mohammadpur, Uttara (BNS), Badda |
+| Cashiers Rakib and Mitu | +880 1700-000021, `…0022` | Mirpur 10 |
+| Cashiers Shuvo and Tania | +880 1700-000023, `…0024` | Mohammadpur |
+| Cashiers Imran and Sumi | +880 1700-000025, `…0026` | Uttara (BNS) |
+| Cashiers Rumi and Babul | +880 1700-000027, `…0028` | Badda |
+| Customers Tanvir (has used a reward) and Nusrat | +880 1700-000101, `…0102` | Added at Mirpur 10 |
+| Customers Farhana (a reward is waiting) and Rashed | +880 1700-000103, `…0104` | Added at Mohammadpur |
+| Customers Tasnim (one stamp to go) and Mehedi (stopped coming) | +880 1700-000105, `…0106` | Added at Uttara (BNS) |
+| Customers Arif and Sadia (no visit yet) | +880 1700-000107, `…0108` | Signed up themselves |
 
-Customers sign in at `/login`, staff at `/staff/login`. Asking for codes is rate limited like in production (30 seconds apart, 5 an hour per number), so a test script should keep its session instead of signing in again and again.
+The two real numbers live only in `.env.local`, because this repository is public.
+
+**Where to sign in:** customers at `/auth/login`, cashiers at `/auth/cashier`, branch owners, admins and super admins at `/auth/admin` (or at `/auth/cashier` to work the counter). Cashiers sign in with the password alone; everyone else also enters the code. A browser holds one sign-in at a time, so signing in as somebody else signs the first person out. Asking for codes is rate limited like in production (30 seconds apart, 5 an hour per number).
 
 ## The three apps
 
 | App | Start at | Screens |
 |---|---|---|
-| Customer (mobile-first) | `/login` | Sign-up (Google, or phone and code) → First-time setup (name, date of birth, password) → Sign-in (phone and password, or Google) → My card with a rotating QR → Card details → Rewards (vouchers) → Offers → Outlets → History → Notifications → Profile (language, theme, offer SMS, push notifications) → Penguin Run, the mini game (`/game`, from the banner on the card page) |
-| Cashier | `/cashier/scan` | Scan the member QR (camera, where the browser supports it) or search by number or name, add a new customer, redeem a voucher by code → Add stamps (with undo and the daily limit) or give a reward → Customers → Today |
-| Management (web) | `/owner` | Dashboard → Customers (groups, search, export CSV) → Customer detail (adjust stamps, notes) → Loyalty card setup → Offers → Game & ads (poster ads in the game, its reward and rules) → SMS campaigns → Staff → Outlets (add and edit, map pin, opening hours) → Activity log (counter work and management changes) → Settings (contact and links for customers, reward validity, inactive days, undo window, staff sign-out time, counter QR poster) |
+| Customer (mobile-first) | `/auth/login` | Sign-up (Google, or phone and code) → First-time setup (name, date of birth, password) → Sign-in (phone and password, or Google) → My card with a rotating QR → Card details → Rewards (vouchers) → Offers → Outlets → History → Notifications → Profile (language, theme, offer SMS, push notifications) → Penguin Run, the mini game (`/game`, from the banner on the card page) |
+| Cashier | `/auth/cashier` | Scan the member QR (camera, where the browser supports it) or search by number or name, add a new customer, redeem a voucher by code → Add stamps (with undo and the daily limit) or give a reward → Customers → Today |
+| Management (web) | `/auth/admin` | Dashboard → Customers (groups, search, export CSV) → Customer detail (adjust stamps, notes) → Loyalty card setup → Offers → Game & ads (poster ads in the game, its reward and rules) → SMS campaigns → Staff → Outlets (add and edit, map pin, opening hours) → Activity log (counter work and management changes) → Settings (contact and links for customers, reward validity, inactive days, undo window, staff sign-out time, counter QR poster) |
 
 **Try the live link.** The apps are three views of one database, so you can watch them agree:
 
-- Sign in as Tanvir on `/cards`, and as Rakib in another window on `/cashier/scan`. Search `000101` and add a stamp: the card presses a stamp in within a few seconds, with no reload. Completing a card unlocks a reward voucher on the customer side, and giving it at the counter (by customer or by typing its code) marks it used.
-- `/owner/offers` plus the customer's `/offers`: publish, edit or pause an offer and the customer's offers bar follows.
-- `/owner/program`: change the card name or colour, the reward items or the rules and every screen redraws. Lowering the stamps per card completes the cards of customers who already have enough (the screen shows how many first), and the cashier screen enforces the daily limit.
-- `/owner/customers/…`: adjusting a customer's stamps by hand (with a reason) changes their card and is recorded in the ledger and the audit log.
-- `/owner/settings`: contact number, Facebook, help, privacy and terms links (shown in the customer app's Profile and on sign-in), how long a card reward lasts, when a customer counts as inactive, the cashier's undo window and when idle staff are signed out. Saved in the `Setting` table (key `app`), with defaults until an admin saves; every change is in the activity log.
-- `/owner/outlets`: add an outlet or edit one (names, addresses, map pin from a pasted Google Maps link, opening hours); the customer's Outlets page follows within a minute. The counter QR poster prints from here (`/standee?size=a5|a4`).
-- `/owner/activity`: every stamp, undo, reward and new customer at the counter, and every change made in management, by day. An admin can narrow it to one outlet or one staff member; a manager or branch owner sees their own outlets and their own changes.
+- Sign up as a customer, and sign in as Rakib at `/auth/cashier` in another browser or a private window (one browser holds one sign-in). Search the customer's number and add a stamp: the card presses a stamp in within a few seconds, with no reload. Completing a card unlocks a reward voucher on the customer side, and giving it at the counter (by customer or by typing its code) marks it used.
+- `/admin/offers` plus the customer's `/offers`: publish, edit or pause an offer and the customer's offers bar follows.
+- `/admin/program`: change the card name or colour, the reward items or the rules and every screen redraws. Lowering the stamps per card completes the cards of customers who already have enough (the screen shows how many first), and the cashier screen enforces the daily limit.
+- `/admin/customers/…`: adjusting a customer's stamps by hand (with a reason) changes their card and is recorded in the ledger and the audit log.
+- `/admin/settings`: contact number, Facebook, help, privacy and terms links (shown in the customer app's Profile and on sign-in), how long a card reward lasts, when a customer counts as inactive, the cashier's undo window and when idle staff are signed out. Saved in the `Setting` table (key `app`), with defaults until an admin saves; every change is in the activity log.
+- `/admin/outlets`: add an outlet or edit one (names, addresses, map pin from a pasted Google Maps link, opening hours); the customer's Outlets page follows within a minute. The counter QR poster prints from here (`/standee?size=a5|a4`).
+- `/admin/activity`: every stamp, undo, reward and new customer at the counter, and every change made in management, by day. An admin can narrow it to one outlet or one staff member; a manager or branch owner sees their own outlets and their own changes.
 
 Every screen supports **বাংলা / English** and **light / dark** (top-right switches). Both choices are saved in cookies, so they stay the same on every page and render on the server without flicker. All layouts work from 360px phones to large desktops.
 
@@ -146,6 +148,7 @@ The penguin from the logo runs up a Dhaka street in 3D, seen from behind (`/game
 - **Customers sign in** with the number and password, or with the Google account they linked. A forgotten password (or one never set, for customers from before passwords) is set again with a code to the number.
 - **Codes** last 5 minutes, allow 5 tries, 30 seconds apart, 5 an hour per number and 20 an hour per IP, and are stored only as an HMAC. **Passwords** need 8 characters, refuse the common ones and the person's own number, and are stored with scrypt and a pepper; 5 wrong tries lock password sign-in for 15 minutes.
 - **Staff** sign in with a phone number and password; everyone but cashiers also enters a one-time code. Whoever adds an account chooses its first password, and the person has to replace it before anything else opens. The 6-digit PINs from before go on working as passwords until they are changed.
+- **One sign-in per browser.** Signing in as a customer ends a staff session in the same browser, and the reverse; the sign-in page says so first.
 - **Sessions are opaque random tokens**, stored hashed, in `httpOnly` `SameSite=Lax` cookies (`__Host-` prefixed and `Secure` in production). Customer sessions last 90 days. Staff sessions last 12 hours and end after 30 minutes idle, or last 30 days without the idle lock when "Remember me on this device" was ticked. Switching a staff account off, changing its role or outlet, or resetting its password ends its sessions at once.
 - **The member QR rotates** every 90 seconds (signed), so a screenshot of it is useless.
 - **A cashier or branch owner who hits the daily limit needs a manager's password** typed by the manager; a manager or admin can override directly. Both are recorded with who approved.
@@ -184,7 +187,7 @@ A customer can turn on notifications for a browser or phone on the Profile scree
 | Public | `GET /api/health`, `/api/program`, `/api/branches`, `/api/settings`, `/api/ads/[id]/image` (poster pictures) |
 | Sign-in | `POST /api/auth/login`, `/api/auth/otp/request`, `/api/auth/otp/verify`, `/api/auth/password/reset`, `GET /api/auth/google/start`, `/api/auth/google/callback` (customers); `POST /api/auth/staff/login`, `/api/auth/staff/otp` (staff); `GET /api/auth/session`; `POST /api/auth/logout` |
 | Customer | `/api/me`, `/api/me/setup` (first-time setup), `/api/me/password`, `/api/me/wallet`, `/api/me/qr`, `/api/me/history`, `/api/me/notifications`, `/api/me/offers/[id]/claim`, `/api/me/delete`; push: `/api/me/push` (GET status, PUT subscribe), `/api/me/push/unsubscribe`, `/api/me/push/test`; game: `GET /api/me/game`, `POST /api/me/game/runs`, `/runs/[id]/ads`, `/runs/[id]/finish`, `/ads/[id]/complete`, `/claim`, `GET /api/me/game/leaderboard` |
-| Cashier | `/api/cashier/me`, `/scan`, `/customers` (search, add), `/customers/[id]`, `/stamps`, `/stamps/[id]/undo`, `/vouchers/lookup`, `/vouchers/[id]/redeem`, `/today`; `POST /api/staff/password` (set own password) |
+| Cashier | `/api/cashier/me`, `/scan`, `/customers` (search, add), `/customers/[id]`, `/stamps`, `/stamps/[id]/undo`, `/vouchers/lookup`, `/vouchers/[id]/redeem`, `/today`; `POST /api/staff/password` (set own password), `PUT /api/staff/outlet` (stand in at another outlet) |
 | Management | `/api/admin/dashboard`, `/customers` (+ `[id]`, `activity`, `adjust`, `note`, `export`), `/program` (+ `impact`), `/offers` (+ `[id]`, `status`), `/staff` (+ `[id]`, `reset-password`), `/sms` (+ `campaigns`, `send`), `/branches` (+ `[id]`), `/settings`, `/activity`, `/game` (figures, rules and reward), `/ads` (+ `[id]`) |
 | Scheduler | `GET/POST /api/cron/sms` every few minutes, `GET/POST /api/cron/cleanup` daily (both need `CRON_SECRET`) |
 
@@ -196,11 +199,11 @@ scripts/             verify-ledger.ts, create-admin.ts
 tests/               unit/ (pure rules, helpers), db/ (the rules against a real database), setup/
 src/
   app/
-    (auth)/          customer login, signup, forgot-password and first-time setup
+    auth/            the sign-in pages: login, signup and forgot-password (customers), cashier, admin
+    (auth)/setup     a customer's first-time setup, and editing the profile later
     (customer)/      cards (+ cards/details), rewards (+ rewards/[id]), offers, outlets, history, notifications, profile
     cashier/         scan, customers (+ customers/[id]), today
-    (owner)/owner/   dashboard and all management pages
-    staff/login      staff sign-in
+    admin/           dashboard and all management pages
     api/             the route handlers listed above
     layout.tsx       fonts, theme + language cookies
   components/        ui.tsx primitives, loyalty-card.tsx, the three shells, offer-bar.tsx, toggles.tsx, brand.tsx, otp-input.tsx
@@ -227,7 +230,7 @@ npm run typecheck             # tsc --noEmit
 npm test                      # unit tests and database tests (see Tests)
 npm run db:deploy             # apply migrations (production and CI)
 npm run db:migrate            # create and apply a migration while developing the schema
-npm run db:seed               # outlets, default program, and in development the demo data
+npm run db:seed               # outlets, and in development the staff, dummy customers and sample offers
 SEED_OUTLETS=refresh npm run db:seed   # also update existing outlets' names, addresses and coordinates from src/lib/data.ts
 npm run db:verify             # check every card against the ledger and vouchers
 npm run db:create-admin -- --phone 01712345678 --name "Name"   # the first super admin on a new database
@@ -252,7 +255,7 @@ npm run push:keys             # make a VAPID key pair for web push
 
 Known limits:
 - Stamp expiry (BR-06) and the minimum purchase are shown but not enforced: the cashier decides that a purchase qualifies.
-- A manager who works at several outlets signs in at the first one, and an admin at the main outlet. There is no outlet switcher yet.
+- Somebody with several outlets starts at the first one and an admin at the main outlet; they pick the one they are at on top of the cashier app.
 - Camera scanning needs a browser that has the `BarcodeDetector` API (Chrome on Android, for example) and otherwise falls back to searching by number.
 - An outlet cannot be closed for good or made the main outlet from the app yet.
 - A phone number cannot be changed from the app, for customers or staff, and neither can a date of birth. A Google account can only be linked while signing up with it.

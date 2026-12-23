@@ -6,5 +6,5 @@ import { googleStart } from '@/lib/contracts/schemas';
 /** "Continue with Google": sends the browser to Google. A plain link, not a fetch. */
 export const GET = publicRoute({ query: googleStart }, async ({ req, query }) => {
   const origin = requestOrigin(req);
-  return NextResponse.redirect(googleConfigured() ? await startGoogle({ origin, next: query.next }) : `${origin}/login?google=off`);
+  return NextResponse.redirect(googleConfigured() ? await startGoogle({ origin, next: query.next }) : `${origin}/auth/login?google=off`);
 });

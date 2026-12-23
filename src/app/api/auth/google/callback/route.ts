@@ -11,11 +11,11 @@ import { googleCallback } from '@/lib/contracts/schemas';
 export const GET = publicRoute({ query: googleCallback }, async ({ req, query, ipHash, userAgent }) => {
   const origin = requestOrigin(req);
   const to = (path: string) => NextResponse.redirect(`${origin}${path}`);
-  if (query.error) return to(`/login?google=${query.error === 'access_denied' ? 'cancelled' : 'failed'}`);
-  if (!googleConfigured() || !query.code || !query.state) return to('/login?google=failed');
+  if (query.error) return to(`/auth/login?google=${query.error === 'access_denied' ? 'cancelled' : 'failed'}`);
+  if (!googleConfigured() || !query.code || !query.state) return to('/auth/login?google=failed');
 
   const result = await finishGoogle({ origin, code: query.code, state: query.state });
-  if (!result) return to('/login?google=failed');
+  if (!result) return to('/auth/login?google=failed');
   const signedIn = await signInWithGoogle(result.profile, { ipHash, userAgent });
   if (signedIn) return to(signedIn.setupComplete ? result.next : '/setup');
   await rememberPendingGoogle(result.profile);

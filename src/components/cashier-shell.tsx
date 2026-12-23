@@ -8,9 +8,10 @@ import { Toggles } from './toggles';
 import { BrandIcon } from './brand';
 import { ChangePasswordButton } from './change-password';
 import { Button, ButtonLink } from './ui';
-import { roleLabel, useCashierMe } from '@/lib/api/cashier';
+import { roleLabel, switchOutlet, useCashierMe } from '@/lib/api/cashier';
+import { errorText } from '@/lib/api/messages';
 import { signOut } from '@/lib/api/session';
-import { useI18n } from '@/lib/i18n';
+import { useI18n, type Text } from '@/lib/i18n';
 import { cn } from '@/lib/cn';
 
 const NAV = [
@@ -25,9 +26,22 @@ const Placeholder = ({ className }: { className: string }) => <span aria-hidden=
 export function CashierShell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const { tx, l } = useI18n();
-  const { me, loading, failed, opensPanel } = useCashierMe();
+  const { me, loading, failed, opensPanel, outlets } = useCashierMe();
   const [leaving, setLeaving] = useState(false);
   const role = me ? roleLabel(me.role) : null;
+  const [moving, setMoving] = useState(false);
+  const [moveError, setMoveError] = useState<Text | null>(null);
+  const move = async (branchId: string) => {
+    setMoving(true);
+    setMoveError(null);
+    try {
+      await switchOutlet(branchId);
+    } catch (e) {
+      setMoveError(errorText(e));
+    } finally {
+      setMoving(false);
+    }
+  };
 
   const leave = () => {
     setLeaving(true);
@@ -68,7 +82,7 @@ export function CashierShell({ children }: { children: ReactNode }) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {opensPanel && (
-            <ButtonLink href="/owner" variant="secondary" size="sm">
+            <ButtonLink href="/admin" variant="secondary" size="sm">
               <LayoutDashboard size={18} aria-hidden="true" />
               {tx('ম্যানেজমেন্ট', 'Management')}
             </ButtonLink>
@@ -81,6 +95,19 @@ export function CashierShell({ children }: { children: ReactNode }) {
           <Toggles />
         </div>
       </header>
+      {/* Standing in as cashier: stamps and rewards are recorded at an outlet, so it must be the one this person is at. */}
+      {me && outlets.length > 1 && (
+        <div className="mx-auto mb-4 flex w-full max-w-[1120px] flex-wrap items-center gap-x-3 gap-y-2 px-4 md:px-10">
+          <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-tangerine-soft px-4 py-2.5">
+            <label htmlFor="outlet" className="text-[15px] font-bold text-warn">{tx('আপনি কোন আউটলেটে কাজ করছেন?', 'Which outlet are you working at?')}</label>
+            <select id="outlet" value={me.branch?.id ?? ''} disabled={moving} onChange={(e) => void move(e.target.value)} className="h-11 min-w-0 max-w-full flex-[0_1_260px] rounded-xl border-[1.5px] border-line2 bg-surface px-3 font-semibold text-ink disabled:opacity-60">
+              {!me.branch && <option value="">{tx('বেছে নিন', 'Choose')}</option>}
+              {outlets.map((b) => <option key={b.id} value={b.id}>{l(b.name)}</option>)}
+            </select>
+            {moveError && <p role="alert" className="text-sm font-bold text-danger">{l(moveError)}</p>}
+          </div>
+        </div>
+      )}
       <main className="mx-auto flex w-full max-w-[1120px] flex-1 flex-col gap-4 px-4 pb-6 md:px-10">{children}</main>
       <nav aria-label={tx('ক্যাশিয়ার মেনু', 'Cashier menu')} className="sticky bottom-0 flex border-t border-line bg-surface px-3 pb-[max(14px,env(safe-area-inset-bottom))] pt-2">
         {NAV.map(({ href, bn, en, Icon }) => {

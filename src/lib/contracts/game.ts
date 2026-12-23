@@ -19,13 +19,16 @@ export type GameAdDto = {
 /** Everything the game's home screen needs. */
 export type GameStateDto = {
   enabled: boolean;
+  /** The customer's coins, which are their points. They do not start again each week. */
   balance: number;
+  /** Coins the reward costs. */
   target: number;
   /** Null when no reward is set: coins still count, nothing can be claimed yet. */
   reward: TextPair | null;
   rewardValidDays: number;
   adBonus: number;
   missPenalty: number;
+  /** Most coins from the road in a day; 0 for no limit. */
   dailyCap: number;
   /** Coins from the road credited today (Asia/Dhaka). */
   earnedToday: number;
@@ -37,6 +40,19 @@ export type GameStateDto = {
   best: number;
   canClaim: boolean;
 };
+
+/** This week's leaderboard. Names are shortened, and nothing else about another player is sent. */
+export type LeaderboardDto = {
+  /** The week it covers, Sunday to Sunday in Dhaka. Everyone is back at 0 when it ends. */
+  weekStart: Iso;
+  weekEnd: Iso;
+  top: LeaderboardRowDto[];
+  /** The customer asking. The rank is null until they earn coins this week. */
+  you: { rank: number | null; coins: number };
+  /** Everyone who has earned coins this week. */
+  players: number;
+};
+export type LeaderboardRowDto = { rank: number; name: string | null; coins: number; you: boolean };
 
 export type RunStartDto = { runId: string; startedAt: Iso };
 
@@ -55,6 +71,9 @@ export type RunResultDto = {
   distance: number;
   best: number;
   newBest: boolean;
+  /** The coins the customer earned this week, and the place that gives them (null while they have none). */
+  weekCoins: number;
+  weekRank: number | null;
 };
 
 /** An ad started in an outlet, or null when there is none to show (no penalty for that outlet). */

@@ -7,7 +7,7 @@ export function EmptyState({ children, action, plain = false, size = 88, classNa
   return (
     <div className={cn('flex flex-col items-center gap-3 text-center', plain ? 'py-3' : 'rounded-card border border-dashed border-line2 px-6 py-7', className)}>
       <BrandPenguin size={size} />
-      <p className="max-w-[320px] text-[15px] text-muted">{children}</p>
+      <div className="max-w-[320px] text-[15px] text-muted">{children}</div>
       {action}
     </div>
   );

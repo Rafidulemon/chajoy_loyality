@@ -52,9 +52,9 @@ describe('runs', () => {
     expect(fair).toMatchObject({ reported: 40, credited: 40, balance: 40, capped: false, distance: 300, newBest: true });
     const greedy = await play(c.id, 100, 110, 5000);
     expect(greedy.credited).toBe(10 * MAX_COINS_PER_SECOND);
-    expect(greedy.balance).toBe(40 + 30);
+    expect(greedy.balance).toBe(40 + 10 * MAX_COINS_PER_SECOND);
     const run = await db().gameRun.findFirstOrThrow({ where: { customerId: c.id }, orderBy: { startedAt: 'desc' } });
-    expect(run).toMatchObject({ reported: 5000, coins: 30 });
+    expect(run).toMatchObject({ reported: 5000, coins: 10 * MAX_COINS_PER_SECOND });
   });
 
   it("stops crediting road coins at the day's cap, and starts again the next day", async () => {
@@ -66,12 +66,21 @@ describe('runs', () => {
     expect(await play(c.id, tomorrow, tomorrow + 60, 40)).toMatchObject({ credited: 40, capped: false, balance: 90 });
   });
 
+  it('has no daily limit of coins unless the owner sets one', async () => {
+    const c = await makeCustomer({ at: at(-60) });
+    await play(c.id, 0, 600, 1500);
+    expect(await play(c.id, 700, 1300, 1500)).toMatchObject({ credited: 1500, capped: false, balance: 3000 });
+  });
+
   it('takes the penalty for missed outlets, never below 0', async () => {
     const c = await makeCustomer({ at: at(-60) });
     const first = await play(c.id, 0, 20, 3, 2);
     expect(first).toMatchObject({ credited: 3, missed: 2, penalty: 3, balance: 0 });
     const second = await play(c.id, 100, 140, 30, 1);
-    expect(second).toMatchObject({ credited: 30, penalty: 5, balance: 25 });
+    expect(second).toMatchObject({ credited: 30, penalty: 25, balance: 5 });
+    // A run can cost more than it earned, as long as there are coins to take.
+    await play(c.id, 200, 260, 45);
+    expect(await play(c.id, 300, 320, 10, 1)).toMatchObject({ credited: 10, penalty: 25, balance: 35 });
   });
 
   it('cannot report more missed outlets than the run could have passed', async () => {
@@ -116,12 +125,12 @@ describe('ads in outlets', () => {
     const c = await makeCustomer({ at: at(-60) });
     const run = await startRun({ customerId: c.id, at: at(0) });
     const shown = await startAd({ customerId: c.id, runId: run.runId, at: at(10) });
-    expect(shown).toMatchObject({ ad: { id: ad.id, durationSec: 5 }, bonus: 10 });
+    expect(shown).toMatchObject({ ad: { id: ad.id, durationSec: 5 }, bonus: 50 });
     await expect(completeAd({ customerId: c.id, viewId: shown!.viewId, at: at(12) })).rejects.toMatchObject({ code: 'AD_NOT_FINISHED' });
-    expect(await completeAd({ customerId: c.id, viewId: shown!.viewId, at: at(15) })).toEqual({ coins: 10, balance: 10 });
-    expect(await completeAd({ customerId: c.id, viewId: shown!.viewId, at: at(16) })).toEqual({ coins: 0, balance: 10 });
+    expect(await completeAd({ customerId: c.id, viewId: shown!.viewId, at: at(15) })).toEqual({ coins: 50, balance: 50 });
+    expect(await completeAd({ customerId: c.id, viewId: shown!.viewId, at: at(16) })).toEqual({ coins: 0, balance: 50 });
     const result = await finishRun({ customerId: c.id, runId: run.runId, data: { coins: 20, missed: 0, distance: 100 }, at: at(40) });
-    expect(result).toMatchObject({ credited: 20, adCoins: 10, balance: 30 });
+    expect(result).toMatchObject({ credited: 20, adCoins: 50, balance: 70 });
     expect((await listAds(db(), at(41))).find((a) => a.id === ad.id)).toMatchObject({ views: 1, watched: 1, live: true });
   });
 
@@ -178,6 +187,20 @@ describe('the reward', () => {
     await expect(claimGameReward({ customerId: c.id, at: at(141) })).rejects.toMatchObject({ code: 'NOT_ENOUGH_COINS' });
   });
 
+  it("follows the owner's goal and reward as soon as they are saved, and vouchers already out keep theirs", async () => {
+    const c = await makeCustomer({ at: at(-60) });
+    await play(c.id, 0, 60, 250);
+    expect(await gameState(c.id, at(61))).toMatchObject({ target: 5_000_000, reward: { en: DEFAULT_GAME.rewardEn }, canClaim: false });
+    await setGame({ coinTarget: 200, rewardEn: 'A free waffle', rewardBn: 'একটি ফ্রি ওয়াফল', rewardValidDays: 3 });
+    expect(await gameState(c.id, at(62))).toMatchObject({ target: 200, reward: { en: 'A free waffle', bn: 'একটি ফ্রি ওয়াফল' }, canClaim: true });
+    const { voucher, balance } = await claimGameReward({ customerId: c.id, at: at(63) });
+    expect(balance).toBe(50);
+    await setGame({ coinTarget: 300, rewardEn: 'A free milkshake', rewardBn: '' });
+    const kept = await db().voucher.findUniqueOrThrow({ where: { id: voucher.id } });
+    expect(kept.titleEn).toBe('A free waffle');
+    expect(kept.expiresAt.getTime() - kept.issuedAt.getTime()).toBeLessThanOrEqual(4 * 86_400_000);
+  });
+
   it('cannot be claimed twice at the same moment with coins for one', async () => {
     await setGame({ coinTarget: 100 });
     const c = await makeCustomer({ at: at(-60) });
@@ -193,6 +216,18 @@ describe('the reward', () => {
     await play(c.id, 0, 50, 120);
     expect((await gameState(c.id, at(51))).reward).toBeNull();
     await expect(claimGameReward({ customerId: c.id, at: at(52) })).rejects.toMatchObject({ code: 'NO_GAME_REWARD' });
+  });
+
+  it('tells management who has enough coins, leaving out deleted accounts', async () => {
+    await setGame({ coinTarget: 170 });
+    const before = (await adminGame(at(200))).stats.readyToClaim;
+    const [c, gone] = [await makeCustomer({ at: at(-60) }), await makeCustomer({ at: at(-60) })];
+    await play(c.id, 0, 60, 175);
+    await play(gone.id, 0, 60, 175);
+    expect((await adminGame(at(200))).stats.readyToClaim).toBe(before + 2);
+    await db().customer.update({ where: { id: gone.id }, data: { deletedAt: at(100) } });
+    await claimGameReward({ customerId: c.id, at: at(61) });
+    expect((await adminGame(at(200))).stats.readyToClaim).toBe(before);
   });
 });
 

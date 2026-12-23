@@ -1,23 +1,45 @@
 /**
- * Penguin Run's engine: a three-lane runner on a Dhaka road, drawn on a canvas with no assets but the penguin.
+ * Penguin Run's engine: an endless runner down a Dhaka street, seen from behind the penguin. This file is the game itself
+ * (what is on the road, moving, jumping, what counts as a hit); `scene.ts` draws the street, `penguin.ts` animates the
+ * runner and `models.ts` builds everything it meets. All of it is made in code, with no model files to download.
  *
- * The road scrolls down the screen while the penguin waddles "up" it. Coins come in short lines; rickshaws, CNGs, buses,
- * potholes and the odd cow block lanes (never all three). Every 11 to 14 seconds a ChaJoy outlet appears on one side with
- * a lime mat across the nearest lane: running onto the mat enters the outlet (the engine pauses and asks the screen to
- * show a poster ad), running past it counts as a miss.
+ * Three lanes. Rickshaws, CNGs and buses drive along them, some our way and some towards us, and people walk across; all of
+ * them, and cows, must be run around. Potholes and road-works boards stand still and can also be jumped. Every 11 to 14
+ * seconds a ChaJoy outlet comes up on one side with a lime mat across the nearest lane: running onto the mat enters the
+ * outlet (the engine pauses and asks the screen to show a poster ad), running past it counts as a miss.
  *
- * Coins are laid out at most about two a second (a token bucket), well under the server's cap of three a second, and
- * outlets at least 11 seconds apart, over its minimum of eight: an honest run is never cut by the server.
+ * How it stays fair with everything moving: the road is laid out by when things reach the penguin, not by where they are
+ * now. The penguin's speed is a fixed function of time, so for every row we know the moment it arrives (`timeAt`), and a
+ * vehicle or a person is put wherever it must be now to be in its lane at that moment. At that moment a row never fills all
+ * three lanes, just as if nothing moved. `clearOf` also follows each newcomer against everything already on the road, so
+ * nothing in view ever drives through anything else.
  *
- * The engine knows nothing about React or the network: the screen drives it with `start`, `pause`, `resume` and `move`,
- * and hears back through `events`.
+ * `CoinPlan` lays out the coins, ones with a five or a ten now and then, worth less than the server's cap on what a run can
+ * earn, and outlets come at least 9 seconds apart, over its minimum of eight: an honest run is never cut by the server.
+ *
+ * The engine knows nothing about React or the network: the screen drives it with `start`, `pause`, `resume`, `move` and
+ * `jump`, and hears back through `events` (which is also how the sounds are made: `sounds.ts`).
  */
+import { Group, Matrix4, Mesh, MeshBasicMaterial, OctahedronGeometry, Quaternion, Vector3 } from 'three';
+import { COIN_VALUES, type CoinValue } from '@/lib/domain/game';
+import { COIN_LOOK, CoinPlan } from './coins';
+import { OBSTACLES, OUTLET_DOOR, type ObstacleKind, type VehicleKind } from './models';
+import { Cow, Vehicle, Walker, type Mover } from './movers';
+import { START_SPEED, roadAt, speedAt, timeAt } from './pace';
+import { Penguin } from './penguin';
+import { COINS_SHOWN, FAR, KERB as KERB_HEIGHT, LANE, ROAD_HALF, Street, type OutletView, type Side } from './scene';
+import type { CoinText } from './textures';
 
-export type ObstacleKind = 'rickshaw' | 'cng' | 'bus' | 'pothole' | 'cow';
+export type { ObstacleKind };
 
 export type EngineEvents = {
-  /** The coins picked up so far in this run changed. */
+  /** What this run has earned so far changed: coins picked up and poster bonuses, less missed outlets. Misses can take it below 0. */
   coins: (total: number) => void;
+  /** For the sounds: a coin picked up, a change of lane, the start and end of a jump. */
+  coin: (value: CoinValue) => void;
+  moved: (how: 'lane' | 'jump' | 'land') => void;
+  /** The moment the penguin runs into something. `crash` follows once it has sat down. */
+  hit: (kind: ObstacleKind) => void;
   /** An outlet is coming up on this side: the screen can say "step on the mat". */
   outletAhead: (side: 'left' | 'right', name: string) => void;
   /** The penguin stepped onto the mat. The engine has paused itself; call `resume` when the ad is done. */
@@ -29,666 +51,513 @@ export type EngineEvents = {
 };
 
 export type EngineOptions = {
+  /** The mascot picture, for the outlets' signs. */
   penguin: HTMLImageElement;
   /** False when there is no live ad: then no outlets appear. */
   outlets: boolean;
   outletNames: string[];
+  /** Coins a missed outlet costs. */
+  missPenalty: number;
+  /** That cost in the customer's own digits ("−5"). It floats up from the mat; empty for no cost. */
+  missText: string;
+  coinText: CoinText;
   fonts: { display: string; body: string };
-  /** Bangla or English for the few words drawn on the road. */
-  lang: 'bn' | 'en';
   reducedMotion: boolean;
   events: EngineEvents;
 };
 
-type Item = {
-  kind: 'coin' | ObstacleKind;
+type Obstacle = {
+  kind: ObstacleKind;
+  /** The lane it is in when it reaches the penguin. */
   lane: number;
-  /** Centre, in CSS pixels from the top. */
-  y: number;
-  /** Height as a share of the screen height. */
-  h: number;
-  taken?: boolean;
-  /** A colour scheme for vehicles. */
-  tint: number;
+  /** Where its middle is along the road at that moment, and when that is. */
+  road: number;
+  at: number;
+  /** Its own speed along the road: positive our way, negative towards us, 0 for what stands still. */
+  v: number;
+  /** For people: the side they step off from and their walking speed. */
+  walk?: { from: Side; pace: number };
+  turn: number;
+  /** Where it is now, kept up to date every frame. */
+  x: number;
+  z: number;
+  /** Built when it first comes into view. */
+  mover?: Mover;
+  mesh?: Mesh;
 };
+type Coin = { value: CoinValue; lane: number; y: number; road: number; z: number; taken: boolean };
+type Outlet = { side: Side; road: number; z: number; name: string; view?: OutletView; entered: boolean; missed: boolean; announced: boolean };
 
-type Outlet = { side: -1 | 1; y: number; name: string; entered: boolean; missed: boolean; announced: boolean };
-type Decor = { kind: 'tree' | 'pole' | 'stall' | 'shop' | 'banner'; side: -1 | 1; y: number; tint: number };
-type Floater = { text: string; x: number; y: number; life: number; color: string; size: number };
+/** Rows are laid this far ahead. It is further than can be seen, so a slow rickshaw is already driving when it comes into view. */
+const LAY_AHEAD = 205;
+const KERB_X = ROAD_HALF + 0.6;
+const JUMP = 7.4;
+const GRAVITY = 20.5;
+const COIN_GAP = 2;
+const LANES = [0, 1, 2];
+/** How fast each vehicle drives, in metres a second. Never over 0.4 of the penguin's speed, so it always catches up. */
+const DRIVE: Record<VehicleKind, [number, number]> = { rickshaw: [2.3, 3], cng: [3.3, 4], bus: [2.9, 3.7] };
+/** How often each kind turns up. */
+const MIX: [ObstacleKind, number][] = [['rickshaw', 0.21], ['cng', 0.17], ['bus', 0.12], ['person', 0.19], ['pothole', 0.12], ['barrier', 0.11], ['cow', 0.08]];
+const CRASH_SECONDS = 1.35;
 
-const RICKSHAW_TINTS = ['#E63946', '#1D70B8', '#2A9D8F', '#F4A261', '#9B5DE5'];
-const SHOP_TINTS = ['#E76F51', '#2A9D8F', '#E9C46A', '#577590', '#F28482', '#84A59D'];
-const COIN_BUDGET_PER_SECOND = 2.1;
+const laneX = (lane: number) => (lane - 1) * LANE;
+const between = (a: number, b: number) => a + Math.random() * (b - a);
+const pick = <T,>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)];
+const isVehicle = (kind: ObstacleKind): kind is VehicleKind => kind in DRIVE;
+
+/** Where an obstacle's middle is along the road at a moment. */
+const placeAt = (o: Obstacle, t: number) => o.road + o.v * (t - o.at);
+/** How far a person has walked: they wait at the kerb until it is time to be in their lane when the penguin comes. */
+const walkedAt = (o: Obstacle, t: number) => {
+  if (!o.walk) return 0;
+  const start = o.at - Math.abs(laneX(o.lane) + o.walk.from * -KERB_X) / o.walk.pace;
+  return Math.min(KERB_X * 2, Math.max(0, (t - start) * o.walk.pace));
+};
+const sideAt = (o: Obstacle, t: number) => (o.walk ? o.walk.from * (KERB_X - walkedAt(o, t)) : laneX(o.lane));
 
 export class RunnerEngine {
-  private ctx: CanvasRenderingContext2D;
-  private w = 0;
-  private h = 0;
-  private dpr = 1;
+  private readonly street: Street;
+  private readonly penguin: Penguin;
+  private readonly stars = new Group();
   private raf = 0;
   private last = 0;
-  private running = false;
-  private over = false;
+  private mode: 'waiting' | 'running' | 'paused' | 'over' = 'waiting';
 
   // The run
   private time = 0;
   private travelled = 0;
-  private scroll = 0;
   private coins = 0;
   private missed = 0;
-  private coinBudget = 4;
-  private nextRow = 0;
-  private nextOutletAt = 7;
-  private nextDecor = 0;
+  private adCoins = 0;
+  private readonly plan = new CoinPlan();
+  private nextRow = 34; // a little clear road to begin on
+  private nextOutletAt = 11;
   private outletIndex = 0;
 
   // The penguin
   private lane = 1;
   private x = 0;
-  private hitAt = 0;
-  private crashKind: ObstacleKind | null = null;
+  private y = 0;
+  private vy = 0;
+  /** A jump asked for just before landing still counts. */
+  private wantJump = 0;
+  private hit: { kind: ObstacleKind; on: Obstacle; t: number; from: number } | null = null;
 
-  private items: Item[] = [];
+  private obstacles: Obstacle[] = [];
+  private coinItems: Coin[] = [];
   private outlets: Outlet[] = [];
-  private decor: Decor[] = [];
-  private floaters: Floater[] = [];
 
   constructor(
-    private canvas: HTMLCanvasElement,
-    private opts: EngineOptions,
+    private readonly canvas: HTMLCanvasElement,
+    private readonly opts: EngineOptions,
   ) {
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('no canvas');
-    this.ctx = ctx;
+    this.street = new Street(canvas, opts.fonts, opts.penguin, opts.reducedMotion, opts.coinText);
+    this.penguin = new Penguin(this.street.atlas, this.street.paints);
+    this.penguin.onStep = (side) => this.street.puff(new Vector3(this.x + side * 0.16, 0.05, 0.12), '#CFC4AE', 2, 0.9, 0.055);
+    this.street.scene.add(this.penguin.root);
+    const star = new OctahedronGeometry(0.09, 0);
+    const gold = new MeshBasicMaterial({ color: '#F5D900' });
+    for (let i = 0; i < 5; i++) {
+      const m = new Mesh(star, gold);
+      m.position.set(Math.cos((i / 5) * Math.PI * 2) * 0.52, 0, Math.sin((i / 5) * Math.PI * 2) * 0.52);
+      this.stars.add(m);
+    }
+    this.stars.visible = false;
+    this.street.scene.add(this.stars);
+    // The first stretch is laid out before the run starts.
+    this.layOut();
+    this.street.scroll(0);
+    this.place();
     this.resize();
-    this.x = this.laneX(1);
-    // Fill the roadside before the first frame so the road does not start bare.
-    for (let y = -this.h * 0.2; y < this.h * 1.1; y += this.h * 0.16) this.addDecor(y);
-    this.nextDecor = this.h * 0.16;
-    this.nextRow = this.h * 0.5;
-    this.draw();
+    this.last = performance.now();
+    this.raf = requestAnimationFrame(this.frame);
   }
 
-  // --- Layout --------------------------------------------------------------------------------
-
-  private get side() {
-    return Math.round(this.w * 0.17);
-  }
-  private get laneW() {
-    return (this.w - 2 * this.side) / 3;
-  }
-  private laneX(lane: number) {
-    return this.side + this.laneW * (lane + 0.5);
-  }
-  private get penguinY() {
-    return this.h * 0.78;
-  }
-  /** Pixels a second: starts gently and builds up over the first minute. */
   private get speed() {
-    return this.h * (0.42 + Math.min(0.58, this.time * 0.0105));
+    return speedAt(this.time);
   }
 
-  /** Call when the canvas changes size. Everything on the road keeps its place relative to the screen. */
+  /** Call when the canvas changes size. */
   resize() {
     const rect = this.canvas.getBoundingClientRect();
-    const oldH = this.h;
-    this.dpr = Math.min(2, window.devicePixelRatio || 1);
-    this.w = Math.max(240, Math.round(rect.width));
-    this.h = Math.max(320, Math.round(rect.height));
-    this.canvas.width = Math.round(this.w * this.dpr);
-    this.canvas.height = Math.round(this.h * this.dpr);
-    if (oldH) {
-      const k = this.h / oldH;
-      for (const list of [this.items, this.outlets, this.decor] as { y: number }[][]) for (const o of list) o.y *= k;
-    }
-    this.x = this.laneX(this.lane);
-    if (!this.running) this.draw();
+    this.street.resize(Math.max(240, Math.round(rect.width)), Math.max(320, Math.round(rect.height)));
+    this.draw(0);
   }
 
   // --- Control -------------------------------------------------------------------------------
 
   start() {
-    if (this.running || this.over) return;
-    this.running = true;
+    if (this.mode === 'running' || this.mode === 'over') return;
+    this.mode = 'running';
+    cancelAnimationFrame(this.raf);
     this.last = performance.now();
     this.raf = requestAnimationFrame(this.frame);
   }
 
   pause() {
-    this.running = false;
+    if (this.mode === 'over') return;
+    this.mode = 'paused';
     cancelAnimationFrame(this.raf);
-    this.draw();
   }
 
   resume() {
     this.start();
   }
 
-  destroy() {
-    this.running = false;
-    this.over = true;
+  /** Ends the run where it is. The last picture stays on the screen. */
+  stop() {
+    this.mode = 'over';
     cancelAnimationFrame(this.raf);
+  }
+
+  /** Frees the graphics memory. Call once, when the screen closes. */
+  destroy() {
+    this.stop();
+    for (const o of this.outlets) o.view?.dispose();
+    this.penguin.dispose();
+    this.street.dispose();
   }
 
   /** One lane left (-1) or right (1). The penguin stays on the road. */
   move(dir: -1 | 1) {
-    if (!this.running) return;
-    this.lane = Math.max(0, Math.min(2, this.lane + dir));
+    if (this.mode !== 'running' || this.hit) return;
+    const lane = Math.max(0, Math.min(2, this.lane + dir));
+    if (lane !== this.lane) this.opts.events.moved('lane');
+    this.lane = lane;
   }
 
+  jump() {
+    if (this.mode !== 'running' || this.hit) return;
+    this.wantJump = 0.16;
+  }
+
+  /** `coins` is what the coins from the road are worth together. */
   get stats() {
-    return { coins: this.coins, missed: this.missed, distance: Math.round(this.travelled / (this.h / 14)), seconds: this.time };
+    const distance = Math.round(this.travelled);
+    return { coins: this.coins, missed: this.missed, distance, seconds: this.time };
+  }
+
+  /** Coins this run is worth so far, as the counter on the screen shows them. */
+  private get earned() {
+    return this.coins + this.adCoins - this.missed * this.opts.missPenalty;
   }
 
   get isRunning() {
-    return this.running;
+    return this.mode === 'running';
   }
 
   // --- The loop ------------------------------------------------------------------------------
 
   private frame = (now: number) => {
-    if (!this.running) return;
-    const dt = Math.min(0.05, Math.max(0, (now - this.last) / 1000));
+    if (this.mode === 'paused' || this.mode === 'over') return;
+    const real = Math.max(0, (now - this.last) / 1000);
     this.last = now;
-    this.update(dt);
-    this.draw();
-    if (this.running) this.raf = requestAnimationFrame(this.frame);
+    this.step(Math.min(0.05, real));
+    if (this.mode === 'running' && real < 0.25) this.street.pace(real);
+    // `step` can pause or end the run.
+    if (this.isLive()) this.raf = requestAnimationFrame(this.frame);
   };
 
-  private update(dt: number) {
-    if (this.crashKind) {
-      // A short tumble before the result screen.
-      this.hitAt += dt;
-      this.floaters.forEach((f) => (f.life -= dt));
-      if (this.hitAt > 0.9) {
-        this.running = false;
-        this.over = true;
-        this.opts.events.crash(this.crashKind);
-      }
-      return;
-    }
-    this.time += dt;
-    const dy = this.speed * dt;
-    this.travelled += dy;
-    this.scroll = (this.scroll + dy) % (this.h * 0.12);
-    this.coinBudget = Math.min(8, this.coinBudget + COIN_BUDGET_PER_SECOND * dt);
-
-    // Slide towards the chosen lane.
-    const target = this.laneX(this.lane);
-    const step = this.laneW * 9 * dt;
-    this.x = Math.abs(target - this.x) <= step ? target : this.x + Math.sign(target - this.x) * step;
-
-    for (const o of this.items) o.y += dy;
-    for (const o of this.outlets) o.y += dy;
-    for (const d of this.decor) d.y += dy;
-    for (const f of this.floaters) {
-      f.life -= dt;
-      f.y -= 40 * dt;
-    }
-
-    this.nextRow -= dy;
-    if (this.nextRow <= 0) {
-      this.spawnRow();
-      this.nextRow = this.h * (0.34 + Math.random() * 0.14);
-    }
-    this.nextDecor -= dy;
-    if (this.nextDecor <= 0) {
-      this.addDecor(-this.h * 0.12);
-      this.nextDecor = this.h * (0.13 + Math.random() * 0.08);
-    }
-    if (this.opts.outlets && this.time >= this.nextOutletAt) {
-      this.spawnOutlet();
-      this.nextOutletAt = this.time + 11 + Math.random() * 3;
-    }
-
-    this.collide();
-
-    this.items = this.items.filter((o) => o.y < this.h + this.h * 0.3 && !(o.kind === 'coin' && o.taken));
-    this.outlets = this.outlets.filter((o) => o.y < this.h + this.h * 0.4);
-    this.decor = this.decor.filter((d) => d.y < this.h + this.h * 0.25);
-    this.floaters = this.floaters.filter((f) => f.life > 0);
+  private isLive() {
+    return this.mode === 'waiting' || this.mode === 'running';
   }
 
-  /** The lane an outlet's mat is in, while the mat is still near the top: nothing else is put there. */
-  private reservedLane(): number | null {
-    const o = this.outlets.find((x) => !x.entered && !x.missed && x.y < this.h * 0.45);
+  /** Moves everything on by `dt` seconds and draws it. */
+  private step(dt: number) {
+    if (this.mode === 'waiting') this.penguin.idle(dt);
+    else if (this.hit) this.tumble(this.hit, dt);
+    else this.run(dt);
+    this.draw(dt);
+  }
+
+  private run(dt: number) {
+    this.time += dt;
+    const speed = this.speed;
+    this.travelled = roadAt(this.time);
+
+    // Across: quick off the mark, soft into the new lane.
+    const gap = laneX(this.lane) - this.x;
+    this.x += gap * (1 - Math.exp(-13 * dt));
+
+    // Up and down.
+    this.wantJump = Math.max(0, this.wantJump - dt);
+    if (this.y === 0 && this.wantJump > 0) {
+      this.vy = JUMP;
+      this.wantJump = 0;
+      this.opts.events.moved('jump');
+      this.street.puff(new Vector3(this.x, 0.05, 0.1), '#CFC4AE', 5, 1.5, 0.07);
+    }
+    if (this.vy !== 0 || this.y > 0) {
+      this.vy -= GRAVITY * dt;
+      this.y += this.vy * dt;
+      if (this.y <= 0) {
+        this.y = 0;
+        this.vy = 0;
+        this.penguin.land();
+        this.opts.events.moved('land');
+        this.street.puff(new Vector3(this.x, 0.05, 0.1), '#CFC4AE', 7, 1.7, 0.075);
+      }
+    }
+    this.penguin.run({ dt, speed, y: this.y, vy: this.vy, steer: Math.max(-1, Math.min(1, gap / (LANE * 0.7))), still: this.opts.reducedMotion });
+    this.penguin.root.position.x = this.x;
+
+    this.layOut();
+    this.street.scroll(this.travelled);
+    this.place();
+    this.collide();
+    this.tidy();
+  }
+
+  private tumble(hit: NonNullable<RunnerEngine['hit']>, dt: number) {
+    hit.t += dt;
+    this.penguin.fall(hit.t, hit.kind === 'pothole', hit.from);
+    this.stars.visible = hit.t > 0.35;
+    this.penguin.headGroup.getWorldPosition(this.stars.position);
+    this.stars.position.y += 0.55;
+    this.stars.rotation.y = hit.t * 5;
+    if (hit.on.mover instanceof Walker) hit.on.mover.startle(hit.t);
+    if (hit.t > CRASH_SECONDS) {
+      this.stop();
+      this.opts.events.crash(hit.kind);
+    }
+  }
+
+  /** Works out where everything is now, and builds what has just come into view. */
+  private place() {
+    const t = this.time;
+    for (const o of this.obstacles) {
+      o.x = sideAt(o, t);
+      o.z = this.travelled - placeAt(o, t);
+      if (!o.mover && !o.mesh && o.z > -FAR) this.build(o);
+    }
+    for (const c of this.coinItems) c.z = this.travelled - c.road;
+    for (const o of this.outlets) {
+      o.z = this.travelled - o.road;
+      if (!o.view && o.z > -FAR - 4) o.view = this.street.addOutlet(o.side, o.name);
+    }
+  }
+
+  private tidy() {
+    this.obstacles = this.obstacles.filter((o) => this.keep(o.z - OBSTACLES[o.kind].halfLength < 9, () => this.remove(o)));
+    this.coinItems = this.coinItems.filter((c) => !c.taken && c.z < 7);
+    this.outlets = this.outlets.filter((o) => this.keep(o.z < 14, () => o.view?.dispose()));
+  }
+
+  private keep(stays: boolean, remove: () => void) {
+    if (!stays) remove();
+    return stays;
+  }
+
+  private remove(o: Obstacle) {
+    const object = o.mover?.object ?? o.mesh;
+    if (object) this.street.scene.remove(object);
+  }
+
+  // --- What comes up the road ------------------------------------------------------------------
+
+  /** Plans outlets and rows up to LAY_AHEAD metres in front, outlets first: rows keep out of their way. */
+  private layOut() {
+    const limit = this.travelled + LAY_AHEAD;
+    while (this.opts.outlets && roadAt(this.nextOutletAt) < limit + 60) {
+      const side: Side = Math.random() < 0.5 ? -1 : 1;
+      const names = this.opts.outletNames.length ? this.opts.outletNames : ['ChaJoy'];
+      const name = names[this.outletIndex++ % names.length];
+      const road = this.street.reserveLot(side, roadAt(this.nextOutletAt));
+      this.outlets.push({ side, road, z: -LAY_AHEAD, name, entered: false, missed: false, announced: false });
+      this.nextOutletAt += between(11, 14);
+    }
+    while (this.nextRow < limit) {
+      const length = this.layRow(this.nextRow);
+      this.nextRow += length + speedAt(timeAt(this.nextRow)) * 1.12 + between(3, 7);
+    }
+  }
+
+  /** The lane an outlet's mat is in, when anything between these two places would be in its way. */
+  private matLane(from: number, to: number): number | null {
+    const o = this.outlets.find((x) => x.road - x.side * OUTLET_DOOR > from - 14 && x.road - x.side * OUTLET_DOOR < to + 14);
     return o ? (o.side < 0 ? 0 : 2) : null;
   }
 
-  private spawnRow() {
-    const y = -this.h * 0.15;
-    const reserved = this.reservedLane();
-    const lanes = [0, 1, 2].filter((l) => l !== reserved);
-    // One lane blocked most of the time, two later on; never all three, and the outlet lane stays clear.
-    const blockCount = Math.min(lanes.length - 1, this.time > 20 && Math.random() < 0.35 ? 2 : Math.random() < 0.85 ? 1 : 0);
-    const shuffled = [...lanes].sort(() => Math.random() - 0.5);
-    const blocked = shuffled.slice(0, blockCount);
-    for (const lane of blocked) {
-      const roll = Math.random();
-      const kind: ObstacleKind = roll < 0.32 ? 'rickshaw' : roll < 0.58 ? 'cng' : roll < 0.72 ? 'bus' : roll < 0.9 ? 'pothole' : 'cow';
-      const h = { rickshaw: 0.12, cng: 0.11, bus: 0.24, pothole: 0.06, cow: 0.1 }[kind];
-      this.items.push({ kind, lane, y: y - (kind === 'bus' ? this.h * 0.06 : 0), h, tint: Math.floor(Math.random() * RICKSHAW_TINTS.length) });
+  /**
+   * One row: what reaches the penguin at this point of the road, and its coins. Returns how much road it takes up, counting
+   * that a slow bus going our way takes longer to run past than one standing still.
+   */
+  private layRow(road: number): number {
+    const at = timeAt(road);
+    const speed = speedAt(at);
+    this.plan.reach(at);
+
+    // One lane blocked most of the time, two more often as the run goes on; never all three, and the mat's lane stays clear.
+    const mat = this.matLane(road, road + 12);
+    const lanes = LANES.filter((l) => l !== mat);
+    const two = Math.min(0.5, 0.12 + at * 0.008);
+    const count = Math.min(lanes.length, 2, Math.random() < two ? 2 : Math.random() < 0.9 ? 1 : 0);
+    const blocked: Obstacle[] = [];
+    // Somebody else may be in the way of the first idea: then try another kind, lane or direction.
+    for (let tries = 0; tries < 30 && blocked.length < count; tries++) {
+      const lane = pick(lanes);
+      if (blocked.some((o) => o.lane === lane)) continue;
+      const o = this.candidate(lane, road, at, speed);
+      if (!this.clearOf(o)) continue;
+      blocked.push(o);
+      this.obstacles.push(o);
     }
-    const free = [0, 1, 2].filter((l) => !blocked.includes(l));
-    const count = 3 + Math.floor(Math.random() * 3);
-    if (free.length && Math.random() < 0.75 && this.coinBudget >= count) {
-      this.coinBudget -= count;
-      const lane = free[Math.floor(Math.random() * free.length)];
-      for (let i = 0; i < count; i++) this.items.push({ kind: 'coin', lane, y: y - this.h * 0.02 - i * this.h * 0.065, h: 0.05, tint: 0 });
+    const length = Math.max(0, ...blocked.map((o) => (OBSTACLES[o.kind].halfLength * 2 * speed) / (speed - o.v)));
+
+    const jumpable = blocked.find((o) => OBSTACLES[o.kind].clear > 0);
+    // A rainbow of coins over something that can be jumped, the best one at the top.
+    const rainbow = jumpable && Math.random() < 0.6 ? this.plan.take(5, 2) : null;
+    if (jumpable && rainbow) {
+      const reach = speed * 0.62;
+      for (let i = 0; i < 5; i++) this.coinItems.push({ value: rainbow[i], lane: jumpable.lane, y: 0.75 + Math.sin((Math.PI * (i + 0.5)) / 5) * 1.05, road: jumpable.road + (i / 4 - 0.5) * reach, z: -LAY_AHEAD, taken: false });
+      return length;
+    }
+    const free = LANES.filter((l) => !blocked.some((o) => o.lane === l));
+    const n = 3 + Math.floor(Math.random() * 4);
+    const line = Math.random() < 0.8 ? this.plan.take(n, n - 1) : null;
+    if (line) {
+      const lane = pick(free);
+      for (let i = 0; i < n; i++) this.coinItems.push({ value: line[i], lane, y: 0.62 + (COIN_LOOK[line[i]].size - 1) * 0.3, road: road - 3 + i * COIN_GAP, z: -LAY_AHEAD, taken: false });
+    }
+    return length;
+  }
+
+  /** Something to put in a lane, with a way of its own if it is a vehicle or a person. */
+  private candidate(lane: number, road: number, at: number, speed: number): Obstacle {
+    let roll = Math.random();
+    const kind = MIX.find(([, share]) => (roll -= share) < 0)?.[0] ?? 'rickshaw';
+    const o: Obstacle = { kind, lane, road: road + OBSTACLES[kind].halfLength, at, v: 0, turn: 0, x: laneX(lane), z: -LAY_AHEAD };
+    if (isVehicle(kind)) {
+      // Bangladesh drives on the left: most of what comes towards us is on the right.
+      const towards = Math.random() < [0.12, 0.45, 0.8][lane];
+      const v = between(...DRIVE[kind]) * (0.75 + (0.25 * speed) / START_SPEED);
+      o.v = towards ? -v : v;
+      o.turn = towards ? Math.PI : 0;
+    } else if (kind === 'person') {
+      const from: Side = Math.random() < 0.5 ? -1 : 1;
+      o.walk = { from, pace: between(1.3, 1.75) };
+      o.turn = from * (Math.PI / 2); // facing the other side
+    } else if (kind === 'cow') o.turn = (Math.random() < 0.5 ? 1 : -1) * between(1.15, 1.5);
+    else if (kind === 'barrier') o.turn = between(-0.07, 0.07);
+    return o;
+  }
+
+  /** Follows a newcomer until the penguin has passed: true when it never touches anything else while either can be seen. */
+  private clearOf(o: Obstacle): boolean {
+    const size = OBSTACLES[o.kind];
+    for (const other of this.obstacles) {
+      if (!o.v && !o.walk && !other.v && !other.walk) continue;
+      const theirs = OBSTACLES[other.kind];
+      const until = Math.min(o.at, other.at) + 0.9;
+      for (let t = this.time; t < until; t += 0.12) {
+        const mine = placeAt(o, t);
+        if (mine - roadAt(t) > FAR) continue;
+        if (Math.abs(mine - placeAt(other, t)) < size.halfLength + theirs.halfLength + 1.3 && Math.abs(sideAt(o, t) - sideAt(other, t)) < size.halfWidth + theirs.halfWidth + 0.25) return false;
+      }
+    }
+    return true;
+  }
+
+  private build(o: Obstacle) {
+    const { models, paints, scene } = this.street;
+    if (o.kind === 'pothole') o.mesh = this.street.put(pick(models.pothole), o.x, 0, o.z);
+    else if (o.kind === 'barrier') o.mesh = this.street.put(models.barrier, o.x, 0, o.z, o.turn);
+    else {
+      const still = this.opts.reducedMotion;
+      o.mover = o.kind === 'person' ? new Walker(models, paints, still) : o.kind === 'cow' ? new Cow(models, paints) : new Vehicle(models, o.kind, paints, still);
+      o.mover.object.rotation.y = o.turn;
+      scene.add(o.mover.object);
     }
   }
 
-  private spawnOutlet() {
-    const side: -1 | 1 = Math.random() < 0.5 ? -1 : 1;
-    const names = this.opts.outletNames.length ? this.opts.outletNames : ['ChaJoy'];
-    const name = names[this.outletIndex++ % names.length];
-    const y = -this.h * 0.25;
-    const lane = side < 0 ? 0 : 2;
-    // Clear the mat's lane around it, so walking onto it is always possible.
-    this.items = this.items.filter((o) => !(o.lane === lane && o.kind !== 'coin' && Math.abs(o.y - y) < this.h * 0.4));
-    this.outlets.push({ side, y, name, entered: false, missed: false, announced: false });
-  }
-
-  private addDecor(y: number) {
-    for (const side of [-1, 1] as const) {
-      const roll = Math.random();
-      const kind: Decor['kind'] = roll < 0.34 ? 'tree' : roll < 0.52 ? 'pole' : roll < 0.68 ? 'stall' : roll < 0.88 ? 'shop' : 'banner';
-      // Keep the roadside free where an outlet is.
-      if (this.outlets.some((o) => o.side === side && Math.abs(o.y - y) < this.h * 0.2)) continue;
-      this.decor.push({ kind, side, y: y + (Math.random() - 0.5) * this.h * 0.05, tint: Math.floor(Math.random() * SHOP_TINTS.length) });
-    }
-  }
+  // --- Touching things -------------------------------------------------------------------------
 
   private collide() {
-    const py = this.penguinY;
-    const pw = this.laneW * 0.42;
-    const ph = this.h * 0.06;
-    const currentLane = Math.round((this.x - this.side) / this.laneW - 0.5);
-    for (const o of this.items) {
-      const ox = this.laneX(o.lane);
-      const oh = o.h * this.h;
-      if (Math.abs(ox - this.x) > (o.kind === 'coin' ? this.laneW * 0.5 : this.laneW * 0.55)) continue;
-      if (o.kind === 'coin') {
-        if (!o.taken && Math.abs(o.y - py) < ph + oh * 0.3) {
-          o.taken = true;
-          this.coins += 1;
-          this.opts.events.coins(this.coins);
-          if (!this.opts.reducedMotion) this.floaters.push({ text: '+1', x: ox, y: o.y, life: 0.5, color: '#F5D900', size: 16 });
-        }
-        continue;
-      }
-      // Obstacles forgive a little at the edges.
-      if (Math.abs(o.y - py) < oh * 0.4 + ph * 0.5 && Math.abs(ox - this.x) < this.laneW * 0.5 - pw * 0.1) {
-        this.crashKind = o.kind;
-        this.hitAt = 0;
-        this.floaters.push({ text: '💥', x: this.x, y: py - this.h * 0.05, life: 1, color: '#fff', size: 34 });
-        return;
-      }
+    for (const c of this.coinItems) {
+      if (c.taken || Math.abs(c.z) > 0.75 || Math.abs(laneX(c.lane) - this.x) > 1.05 || Math.abs(c.y - (this.y + 0.7)) > 0.95) continue;
+      c.taken = true;
+      this.coins += c.value;
+      const { face, size } = COIN_LOOK[c.value];
+      this.street.puff(new Vector3(laneX(c.lane), c.y, c.z), face, Math.round(6 * size * size), 2.6 * size, 0.06 * size, 7);
+      if (c.value > 1) this.street.say(`+${this.opts.coinText[c.value]}`, face, laneX(c.lane), c.y + 1.3, c.z);
+      this.opts.events.coin(c.value);
+      this.opts.events.coins(this.earned);
+    }
+    for (const o of this.obstacles) {
+      const { halfWidth, halfLength, clear } = OBSTACLES[o.kind];
+      // Forgiving at the edges: a brush past is not a crash.
+      if (Math.abs(o.z) > halfLength + 0.12 || Math.abs(o.x - this.x) > halfWidth + 0.14) continue;
+      if (clear > 0 && this.y >= clear * 0.8) continue;
+      this.hit = { kind: o.kind, on: o, t: 0, from: this.y };
+      this.street.jolt();
+      this.opts.events.hit(o.kind);
+      this.street.puff(new Vector3(this.x, 0.9 + this.y, -0.4), '#FFFFFF', 14, 3.4, 0.09, 5);
+      return;
     }
     for (const o of this.outlets) {
       if (o.entered || o.missed) continue;
       const lane = o.side < 0 ? 0 : 2;
-      if (!o.announced && o.y > -this.h * 0.05) {
+      const mat = o.z + o.side * OUTLET_DOOR;
+      if (!o.announced && mat > -this.speed * 3.4) {
         o.announced = true;
         this.opts.events.outletAhead(o.side < 0 ? 'left' : 'right', o.name);
       }
-      const matY = o.y + this.h * 0.03;
-      if (currentLane === lane && Math.abs(matY - py) < this.h * 0.05) {
+      if (Math.abs(mat) < 1 && Math.abs(laneX(lane) - this.x) < 1.1) {
         o.entered = true;
-        this.running = false;
+        this.mode = 'paused';
         cancelAnimationFrame(this.raf);
-        this.draw();
         this.opts.events.enterOutlet(o.name);
         return;
       }
-      if (matY - py > this.h * 0.06) {
+      if (mat > 1.6) {
         o.missed = true;
         this.missed += 1;
-        this.floaters.push({ text: '−5', x: this.laneX(lane), y: py - this.h * 0.08, life: 1.1, color: '#FF5C70', size: 24 });
+        if (this.opts.missText) this.street.say(this.opts.missText, '#FF5C70', laneX(lane), 1.5, 0);
+        this.opts.events.coins(this.earned);
         this.opts.events.missOutlet(this.missed);
       }
     }
   }
 
-  /** Shows the bonus from an ad over the penguin when the run carries on. */
-  celebrate(text: string) {
-    this.floaters.push({ text, x: this.x, y: this.penguinY - this.h * 0.1, life: 1.4, color: '#97C334', size: 28 });
+  /** Coins earned by watching a poster: `text` floats up when the run carries on. */
+  addBonus(coins: number, text: string) {
+    this.adCoins += coins;
+    this.opts.events.coins(this.earned);
+    this.street.say(text, '#B7E84A', this.x, 2, 0);
   }
 
-  // --- Drawing -------------------------------------------------------------------------------
+  // --- Drawing ---------------------------------------------------------------------------------
 
-  private draw() {
-    const { ctx } = this;
-    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    this.drawGround();
-    for (const d of this.decor) this.drawDecor(d);
-    for (const o of this.outlets) this.drawOutlet(o);
-    // Lower things are nearer: draw from the top down so they overlap correctly.
-    const sorted = [...this.items].sort((a, b) => a.y - b.y);
-    for (const o of sorted) if (o.kind === 'pothole') this.drawPothole(o);
-    for (const o of sorted) {
-      if (o.kind === 'coin') this.drawCoin(o);
-      else if (o.kind !== 'pothole') this.drawObstacle(o);
-    }
-    this.drawPenguin();
-    for (const f of this.floaters) {
-      ctx.globalAlpha = Math.max(0, Math.min(1, f.life * 2));
-      ctx.font = `800 ${f.size}px ${this.opts.fonts.display}`;
-      ctx.textAlign = 'center';
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = 'rgba(23,23,23,0.7)';
-      ctx.strokeText(f.text, f.x, f.y);
-      ctx.fillStyle = f.color;
-      ctx.fillText(f.text, f.x, f.y);
-      ctx.globalAlpha = 1;
-    }
-  }
-
-  private drawGround() {
-    const { ctx, w, h } = this;
-    const s = this.side;
-    // Footpaths: worn concrete tiles.
-    ctx.fillStyle = '#D8CFBE';
-    ctx.fillRect(0, 0, s, h);
-    ctx.fillRect(w - s, 0, s, h);
-    ctx.strokeStyle = 'rgba(120,105,85,0.25)';
-    ctx.lineWidth = 1;
-    const tile = h * 0.06;
-    for (let y = (this.scroll % tile) - tile; y < h; y += tile) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(s, y);
-      ctx.moveTo(w - s, y);
-      ctx.lineTo(w, y);
-      ctx.stroke();
-    }
-    // Kerbs.
-    ctx.fillStyle = '#9C9384';
-    ctx.fillRect(s - 4, 0, 4, h);
-    ctx.fillRect(w - s, 0, 4, h);
-    // The road.
-    ctx.fillStyle = '#3B3E44';
-    ctx.fillRect(s, 0, w - 2 * s, h);
-    // Yellow edge lines and white lane dashes.
-    ctx.fillStyle = '#F5D900';
-    ctx.fillRect(s + 5, 0, 3, h);
-    ctx.fillRect(w - s - 8, 0, 3, h);
-    ctx.fillStyle = 'rgba(255,255,255,0.75)';
-    const dash = h * 0.12;
-    for (let lane = 1; lane < 3; lane++) {
-      const x = s + this.laneW * lane - 2;
-      for (let y = this.scroll - dash; y < h; y += dash) ctx.fillRect(x, y, 4, dash * 0.5);
-    }
-  }
-
-  private drawDecor(d: Decor) {
-    const { ctx } = this;
-    const s = this.side;
-    const x = d.side < 0 ? s * 0.45 : this.w - s * 0.45;
-    const y = d.y;
-    switch (d.kind) {
-      case 'tree': {
-        ctx.fillStyle = 'rgba(0,0,0,0.12)';
-        circle(ctx, x + 4, y + 5, s * 0.36);
-        ctx.fillStyle = '#4F8A2B';
-        circle(ctx, x, y, s * 0.36);
-        ctx.fillStyle = '#6FAF3A';
-        circle(ctx, x - s * 0.1, y - s * 0.08, s * 0.2);
-        break;
-      }
-      case 'pole': {
-        // Dhaka's electric poles, with their tangle of wires across the footpath.
-        ctx.strokeStyle = 'rgba(30,30,30,0.55)';
-        ctx.lineWidth = 1;
-        for (let i = 0; i < 4; i++) {
-          ctx.beginPath();
-          ctx.moveTo(d.side < 0 ? 0 : this.w, y - 8 + i * 5);
-          ctx.quadraticCurveTo(x, y + 6 + i * 3, d.side < 0 ? s : this.w - s, y - 4 + i * 6);
-          ctx.stroke();
-        }
-        ctx.fillStyle = '#6B6B6B';
-        circle(ctx, x, y, 5);
-        ctx.fillStyle = '#8A8A8A';
-        circle(ctx, x - 1, y - 1, 3);
-        break;
-      }
-      case 'stall': {
-        // A tea stall: a little roof and a kettle.
-        ctx.fillStyle = SHOP_TINTS[d.tint];
-        roundRect(ctx, x - s * 0.36, y - s * 0.24, s * 0.72, s * 0.48, 4);
-        ctx.fillStyle = 'rgba(255,255,255,0.85)';
-        ctx.font = `700 ${Math.round(s * 0.2)}px ${this.opts.fonts.body}`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(this.opts.lang === 'bn' ? 'চা' : 'Tea', x, y + 1);
-        ctx.textBaseline = 'alphabetic';
-        break;
-      }
-      case 'shop': {
-        ctx.fillStyle = '#B9AE9B';
-        ctx.fillRect(d.side < 0 ? 0 : this.w - s * 0.7, y - s * 0.5, s * 0.7, s);
-        ctx.fillStyle = SHOP_TINTS[d.tint];
-        for (let i = 0; i < 4; i++) ctx.fillRect(d.side < 0 ? s * 0.62 : this.w - s * 0.7, y - s * 0.5 + i * s * 0.26, s * 0.08, s * 0.16);
-        break;
-      }
-      case 'banner': {
-        // A rickshaw-art style banner.
-        const colors = ['#E63946', '#F4A261', '#2A9D8F', '#F5D900'];
-        for (let i = 0; i < 4; i++) {
-          ctx.fillStyle = colors[(i + d.tint) % 4];
-          ctx.fillRect(x - s * 0.3, y - s * 0.3 + i * s * 0.15, s * 0.6, s * 0.15);
-        }
-        break;
-      }
-    }
-  }
-
-  private drawOutlet(o: Outlet) {
-    const { ctx } = this;
-    const s = this.side;
-    const lw = this.laneW;
-    const left = o.side < 0;
-    const bw = s + lw * 0.15;
-    const bx = left ? 0 : this.w - bw;
-    const by = o.y - this.h * 0.11;
-    const bh = this.h * 0.2;
-    // The shop: a lime roof with yellow and white stripes along the front.
-    ctx.fillStyle = 'rgba(0,0,0,0.18)';
-    ctx.fillRect(bx + (left ? 4 : -4), by + 6, bw, bh);
-    ctx.fillStyle = '#97C334';
-    roundRect(ctx, bx, by, bw, bh, 6);
-    const stripeX = left ? bx + bw - lw * 0.22 : bx;
-    for (let i = 0; i < 8; i++) {
-      ctx.fillStyle = i % 2 ? '#FFFFFF' : '#F5D900';
-      ctx.fillRect(stripeX, by + (bh / 8) * i, lw * 0.22, bh / 8);
-    }
-    // The sign on the roof.
-    ctx.save();
-    ctx.translate(bx + (bw - lw * 0.22) / 2 + (left ? 0 : lw * 0.22), by + bh / 2);
-    ctx.fillStyle = '#171717';
-    roundRect(ctx, -s * 0.46, -this.h * 0.03, s * 0.92, this.h * 0.06, 6);
-    ctx.fillStyle = '#F5D900';
-    ctx.font = `800 ${Math.round(Math.min(s * 0.3, 16))}px ${this.opts.fonts.display}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('ChaJoy', 0, 1);
-    ctx.textBaseline = 'alphabetic';
-    ctx.restore();
-    // The mat across the edge lane, from the kerb, with an arrow pointing into the shop.
-    if (!o.entered) {
-      const my = o.y + this.h * 0.03;
-      const mh = this.h * 0.07;
-      const mw = lw * 0.95;
-      const mx = left ? s : this.w - s - mw;
-      ctx.fillStyle = o.missed ? 'rgba(151,195,52,0.35)' : '#97C334';
-      roundRect(ctx, mx, my - mh / 2, mw, mh, 8);
-      if (!o.missed) {
-        const pulse = this.opts.reducedMotion ? 1 : 0.5 + 0.5 * Math.sin(this.time * 8);
-        ctx.strokeStyle = `rgba(245,217,0,${0.45 + pulse * 0.55})`;
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.roundRect(mx + 1.5, my - mh / 2 + 1.5, mw - 3, mh - 3, 7);
-        ctx.stroke();
-        // An arrow towards the shop: shaft and head.
-        const dir = left ? -1 : 1;
-        const cx = mx + mw / 2;
-        ctx.fillStyle = '#171717';
-        ctx.fillRect(cx - lw * 0.18, my - mh * 0.1, lw * 0.3, mh * 0.2);
-        ctx.beginPath();
-        ctx.moveTo(cx + dir * lw * 0.3, my);
-        ctx.lineTo(cx + dir * lw * 0.1, my - mh * 0.32);
-        ctx.lineTo(cx + dir * lw * 0.1, my + mh * 0.32);
-        ctx.closePath();
-        ctx.fill();
-      }
-    }
-  }
-
-  private drawCoin(o: Item) {
-    const { ctx } = this;
-    const x = this.laneX(o.lane);
-    const r = Math.min(this.laneW * 0.16, this.h * 0.022);
-    const spin = this.opts.reducedMotion ? 1 : Math.abs(Math.cos(this.time * 4 + o.y * 0.02));
-    ctx.fillStyle = 'rgba(0,0,0,0.2)';
-    ellipse(ctx, x + 2, o.y + 3, r * Math.max(0.3, spin), r * 0.5);
-    ctx.fillStyle = '#C99700';
-    ellipse(ctx, x, o.y, r * Math.max(0.25, spin), r);
-    ctx.fillStyle = '#F5D900';
-    ellipse(ctx, x, o.y, r * 0.78 * Math.max(0.25, spin), r * 0.78);
-    if (spin > 0.5) {
-      ctx.fillStyle = '#C99700';
-      ctx.font = `800 ${Math.round(r * 1.1)}px ${this.opts.fonts.display}`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('৳', x, o.y + 1);
-      ctx.textBaseline = 'alphabetic';
-    }
-  }
-
-  private drawPothole(o: Item) {
-    const { ctx } = this;
-    const x = this.laneX(o.lane);
-    ctx.fillStyle = '#25272B';
-    ellipse(ctx, x, o.y, this.laneW * 0.34, this.h * 0.03);
-    ctx.fillStyle = 'rgba(120,160,200,0.35)';
-    ellipse(ctx, x - this.laneW * 0.08, o.y - this.h * 0.006, this.laneW * 0.16, this.h * 0.012);
-  }
-
-  private drawObstacle(o: Item) {
-    const { ctx } = this;
-    const x = this.laneX(o.lane);
-    const lw = this.laneW;
-    const h = o.h * this.h;
-    ctx.save();
-    ctx.translate(x, o.y);
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
-    roundRect(ctx, -lw * 0.3 + 4, -h / 2 + 6, lw * 0.6, h, 10);
-    switch (o.kind) {
-      case 'rickshaw': {
-        const tint = RICKSHAW_TINTS[o.tint % RICKSHAW_TINTS.length];
-        // Wheels, the seat with its painted hood, and the rickshaw-wallah up front.
-        ctx.fillStyle = '#222';
-        roundRect(ctx, -lw * 0.3, h * 0.05, lw * 0.08, h * 0.32, 3);
-        roundRect(ctx, lw * 0.22, h * 0.05, lw * 0.08, h * 0.32, 3);
-        roundRect(ctx, -lw * 0.03, -h * 0.5, lw * 0.06, h * 0.18, 3);
-        ctx.fillStyle = tint;
-        roundRect(ctx, -lw * 0.24, -h * 0.05, lw * 0.48, h * 0.5, 12);
-        ctx.fillStyle = '#F5D900';
-        for (let i = 0; i < 3; i++) roundRect(ctx, -lw * 0.2, h * 0.02 + i * h * 0.13, lw * 0.4, h * 0.04, 2);
-        ctx.fillStyle = '#8B5A2B';
-        circle(ctx, 0, -h * 0.22, lw * 0.09);
-        ctx.fillStyle = '#F1F1F1';
-        roundRect(ctx, -lw * 0.1, -h * 0.17, lw * 0.2, h * 0.1, 4);
-        break;
-      }
-      case 'cng': {
-        // The green CNG auto-rickshaw, with its roof grille.
-        ctx.fillStyle = '#1F7A3A';
-        roundRect(ctx, -lw * 0.27, -h / 2, lw * 0.54, h, 16);
-        ctx.fillStyle = '#2FA153';
-        roundRect(ctx, -lw * 0.22, -h * 0.4, lw * 0.44, h * 0.7, 12);
-        ctx.strokeStyle = '#111';
-        ctx.lineWidth = 2;
-        for (let i = -2; i <= 2; i++) {
-          ctx.beginPath();
-          ctx.moveTo(i * lw * 0.08, -h * 0.35);
-          ctx.lineTo(i * lw * 0.08, h * 0.25);
-          ctx.stroke();
-        }
-        ctx.fillStyle = '#F5D900';
-        roundRect(ctx, -lw * 0.27, h * 0.36, lw * 0.54, h * 0.08, 3);
-        break;
-      }
-      case 'bus': {
-        const tint = o.tint % 2 ? '#C0392B' : '#1D5FA8';
-        ctx.fillStyle = tint;
-        roundRect(ctx, -lw * 0.36, -h / 2, lw * 0.72, h, 10);
-        ctx.fillStyle = 'rgba(255,255,255,0.85)';
-        for (let i = 0; i < 6; i++) roundRect(ctx, -lw * 0.28, -h * 0.42 + i * h * 0.14, lw * 0.56, h * 0.09, 3);
-        ctx.fillStyle = '#F5D900';
-        ctx.fillRect(-lw * 0.36, h * 0.44, lw * 0.72, h * 0.04);
-        break;
-      }
-      case 'cow': {
-        ctx.fillStyle = '#F4F1EA';
-        ellipse(ctx, 0, 0, lw * 0.22, h * 0.42);
-        ctx.fillStyle = '#6B4A2E';
-        ellipse(ctx, -lw * 0.08, -h * 0.05, lw * 0.08, h * 0.12);
-        ellipse(ctx, lw * 0.09, h * 0.15, lw * 0.07, h * 0.1);
-        ctx.fillStyle = '#F4F1EA';
-        ellipse(ctx, 0, h * 0.5, lw * 0.12, h * 0.14);
-        ctx.strokeStyle = '#D9C9A3';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.moveTo(-lw * 0.16, h * 0.52);
-        ctx.lineTo(-lw * 0.08, h * 0.44);
-        ctx.moveTo(lw * 0.16, h * 0.52);
-        ctx.lineTo(lw * 0.08, h * 0.44);
-        ctx.stroke();
-        break;
-      }
-    }
-    ctx.restore();
-  }
-
-  private drawPenguin() {
-    const { ctx } = this;
-    const img = this.opts.penguin;
-    const ph = Math.min(this.h * 0.12, this.laneW * 1.05);
-    const pw = (ph * 374) / 480;
-    const y = this.penguinY;
-    const lean = ((this.laneX(this.lane) - this.x) / this.laneW) * -0.35;
+  private draw(dt: number) {
     const t = this.time;
-    const waddle = this.crashKind ? this.hitAt * 14 : this.opts.reducedMotion ? 0 : Math.sin(t * 13) * 0.12;
-    const bob = this.crashKind || this.opts.reducedMotion ? 0 : Math.abs(Math.sin(t * 13)) * ph * 0.05;
-    ctx.fillStyle = 'rgba(0,0,0,0.25)';
-    ellipse(ctx, this.x, y + ph * 0.46, pw * 0.42, ph * 0.08);
-    ctx.save();
-    ctx.translate(this.x, y + ph * 0.45 - bob);
-    ctx.rotate(waddle + lean);
-    if (img.complete && img.naturalWidth) ctx.drawImage(img, -pw / 2, -ph, pw, ph);
-    else {
-      ctx.fillStyle = '#171717';
-      ellipse(ctx, 0, -ph / 2, pw / 2, ph / 2);
+    const still = this.opts.reducedMotion;
+    for (const o of this.obstacles) {
+      const object = o.mover?.object ?? o.mesh;
+      if (!object) continue;
+      // People step up onto the footpath at either side.
+      object.position.set(o.x, o.walk && Math.abs(o.x) > ROAD_HALF ? KERB_HEIGHT : 0, o.z);
+      o.mover?.update(o.walk ? walkedAt(o, t) : Math.abs(o.v) * (t + 50), still ? 0 : t);
     }
-    ctx.restore();
+    const spin = still ? 0 : t * 3.4;
+    const piles = this.street.coins;
+    for (const value of COIN_VALUES) piles[value].count = 0;
+    for (const c of this.coinItems) {
+      const pile = piles[c.value];
+      if (c.taken || pile.count >= COINS_SHOWN || c.z < -FAR) continue;
+      TURN.setFromAxisAngle(UP, spin + c.z * 0.18);
+      pile.setMatrixAt(pile.count++, PLACE.compose(AT.set(laneX(c.lane), c.y + (still ? 0 : Math.sin(t * 3 + c.z) * 0.05), c.z), TURN, ONE));
+    }
+    for (const value of COIN_VALUES) piles[value].instanceMatrix.needsUpdate = true;
+    for (const o of this.outlets) if (o.view) this.street.moveOutlet(o.view, o.side, o.z, t, !o.entered && !o.missed);
+    this.street.effects(dt);
+    this.street.follow(this.x, this.y);
+    this.street.render();
   }
 }
 
-function circle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
-  ctx.beginPath();
-  ctx.arc(x, y, Math.max(0, r), 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function ellipse(ctx: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number) {
-  ctx.beginPath();
-  ctx.ellipse(x, y, Math.max(0, rx), Math.max(0, ry), 0, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
-  ctx.beginPath();
-  ctx.roundRect(x, y, Math.max(0, w), Math.max(0, h), Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2));
-  ctx.fill();
-}
+const UP = new Vector3(0, 1, 0);
+const AT = new Vector3();
+const ONE = new Vector3(1, 1, 1);
+const TURN = new Quaternion();
+const PLACE = new Matrix4();

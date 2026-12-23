@@ -158,7 +158,11 @@ export async function adminGame(at = new Date()): Promise<AdminGameDto> {
     db().adView.count({ where: { startedAt: { gte: since }, completedAt: { not: null } } }),
     db().voucher.count({ where: { source: 'GAME' } }),
     db().voucher.count({ where: { source: 'GAME', issuedAt: { gte: since } } }),
-    db().$queryRaw<{ n: number }[]>`SELECT COUNT(*)::int AS n FROM (SELECT 1 FROM "CoinEntry" GROUP BY "customerId" HAVING SUM("amount") >= ${settings.coinTarget}) t`,
+    db().$queryRaw<{ n: number }[]>`
+      SELECT COUNT(*)::int AS n FROM (
+        SELECT 1 FROM "CoinEntry" e JOIN "Customer" c ON c."id" = e."customerId" AND c."deletedAt" IS NULL
+        GROUP BY e."customerId" HAVING SUM(e."amount") >= ${settings.coinTarget}
+      ) t`,
   ]);
   return {
     settings,

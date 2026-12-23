@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Pause, Play, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUp, Pause, Play, Trophy, Volume2, VolumeX, X } from 'lucide-react';
 import { PenguinLoader } from '@/components/penguin-loader';
 import { PosterAd } from '@/components/poster-ad';
 import { Button } from '@/components/ui';
@@ -10,10 +10,13 @@ import { gameApi } from '@/lib/api/game';
 import { errorText } from '@/lib/api/messages';
 import { isApiError } from '@/lib/api/client';
 import type { AdStartDto, GameStateDto, RunResultDto } from '@/lib/contracts/game';
-import { rewardProgress } from '@/lib/domain/game';
+import { rewardProgress, type CoinValue } from '@/lib/domain/game';
 import { useI18n, type Text } from '@/lib/i18n';
 import { cn } from '@/lib/cn';
-import { RunnerEngine, type ObstacleKind } from './engine';
+import { COIN_LOOK } from './coins';
+import { sounds } from './sounds';
+// Only the types: the engine and its 3D library load when a run opens, so the card page does not carry them.
+import type { ObstacleKind, RunnerEngine } from './engine';
 
 const t = (bn: string, en: string): Text => ({ bn, en });
 
@@ -23,14 +26,18 @@ const CRASH: Record<ObstacleKind | 'quit', Text> = {
   bus: t('উফ! বাসের সামনে পড়ে গেছেন!', 'Oops! A bus got in the way!'),
   pothole: t('উফ! গর্তে পড়ে গেছেন!', 'Oops! You fell into a pothole!'),
   cow: t('উফ! রাস্তায় গরু!', 'Oops! A cow on the road!'),
+  person: t('উফ! রাস্তা পার হওয়া মানুষের সাথে ধাক্কা!', 'Oops! You bumped into someone crossing the road!'),
+  barrier: t('উফ! রাস্তার কাজের বোর্ডে ধাক্কা!', 'Oops! You ran into the road works!'),
   quit: t('রান শেষ', 'Run ended'),
 };
+
+const NO_3D = t('এই ব্রাউজারে গেমটি চালানো গেল না। ব্রাউজার আপডেট করুন বা অন্য ফোনে চেষ্টা করুন।', 'The game could not start in this browser. Update it, or try another phone.');
 
 type Phase = 'loading' | 'countdown' | 'playing' | 'paused' | 'confirm-quit' | 'ad' | 'finishing' | 'result' | 'error';
 
 /**
  * One run of Penguin Run, full screen: asks the server for a run, plays it on the canvas, opens a poster ad when the
- * penguin walks into an outlet, and sends the run's coins when it ends. "Play again" starts a fresh run in place.
+ * penguin walks into an outlet, and sends the run's coins and distance when it ends. "Play again" starts a fresh run in place.
  */
 export function PenguinRun({ state, onClose }: { state: GameStateDto; onClose: () => void }) {
   const [round, setRound] = useState(0);
@@ -38,19 +45,21 @@ export function PenguinRun({ state, onClose }: { state: GameStateDto; onClose: (
     // The page behind must not scroll while the game has the screen.
     const before = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    sounds.unlock();
     return () => {
       document.body.style.overflow = before;
+      sounds.rest();
     };
   }, []);
   return (
-    <div role="dialog" aria-modal="true" aria-label="Penguin Run" className="fixed inset-0 z-[60] flex justify-center bg-[#171717]">
+    <div role="dialog" aria-modal="true" aria-label="Penguin Run" onPointerUpCapture={() => sounds.unlock()} onClickCapture={() => sounds.unlock()} className="fixed inset-0 z-[60] flex justify-center bg-[#171717]">
       <Run key={round} state={state} onClose={onClose} onAgain={() => setRound((r) => r + 1)} />
     </div>
   );
 }
 
 function Run({ state, onClose, onAgain }: { state: GameStateDto; onClose: () => void; onAgain: () => void }) {
-  const { tx, l, n, lang } = useI18n();
+  const { tx, l, n } = useI18n();
   const { branches } = useBranches();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<RunnerEngine | null>(null);
@@ -66,6 +75,7 @@ function Run({ state, onClose, onAgain }: { state: GameStateDto; onClose: () => 
   const [crash, setCrash] = useState<ObstacleKind | 'quit'>('quit');
   const [result, setResult] = useState<RunResultDto | null>(null);
   const [error, setError] = useState<Text | null>(null);
+  const [muted, setMuted] = useState(sounds.muted);
   const bannerTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const go = useCallback((p: Phase) => {
@@ -83,36 +93,51 @@ function Run({ state, onClose, onAgain }: { state: GameStateDto; onClose: () => 
   const countIn = useCallback(() => {
     go('countdown');
     setCount(3);
+    sounds.play('tick');
     let left = 3;
     const id = setInterval(() => {
       left -= 1;
       if (left <= 0) {
         clearInterval(id);
         go('playing');
+        sounds.play('go');
         engineRef.current?.resume();
-      } else setCount(left);
+      } else {
+        setCount(left);
+        sounds.play('tick');
+      }
     }, 650);
   }, [go]);
+
+  const showResult = useCallback(
+    (r: RunResultDto) => {
+      setResult(r);
+      if (hasReached(r, state)) sounds.play('reward');
+      else if (r.newBest && r.distance > 0) sounds.play('best');
+      go('result');
+    },
+    [go, state],
+  );
 
   const finish = useCallback(
     async (kind: ObstacleKind | 'quit') => {
       const engine = engineRef.current;
       const runId = runIdRef.current;
       if (!engine || !runId) return;
-      engine.destroy();
+      engine.stop();
       setCrash(kind);
+      sounds.play('over');
       go('finishing');
       setError(null);
       try {
         const s = engine.stats;
-        setResult(await gameApi.finish(runId, { coins: s.coins, missed: s.missed, distance: s.distance }));
-        go('result');
+        showResult(await gameApi.finish(runId, { coins: s.coins, missed: s.missed, distance: s.distance }));
       } catch (e) {
         setError(errorText(e));
         go('error');
       }
     },
-    [go],
+    [go, showResult],
   );
 
   // Start a run on the server, then build the road.
@@ -128,33 +153,57 @@ function Run({ state, onClose, onAgain }: { state: GameStateDto; onClose: () => 
     (async () => {
       try {
         startRef.current ??= gameApi.start();
-        const run = await startRef.current;
+        const root = getComputedStyle(document.documentElement);
+        const fonts = { display: root.getPropertyValue('--font-baloo') || 'sans-serif', body: root.getPropertyValue('--font-hind') || 'sans-serif' };
+        const [{ RunnerEngine: Engine }, run] = await Promise.all([
+          import('./engine'),
+          startRef.current,
+          // The signs on the street are painted once, so their letters and the penguin have to be here first.
+          ...[fonts.display, fonts.body].map((f) => document.fonts.load(`700 40px ${f}`, 'ঢাকাAa৳').catch(() => [])),
+          penguin.decode().catch(() => undefined),
+        ]);
         if (cancelled || !canvasRef.current) return;
         runIdRef.current = run.runId;
-        const root = getComputedStyle(document.documentElement);
-        const engine = new RunnerEngine(canvasRef.current, {
+        const options: ConstructorParameters<typeof Engine>[1] = {
           penguin,
           outlets: state.adsAvailable,
           outletNames: [...namesRef.current].sort(() => Math.random() - 0.5),
-          fonts: { display: root.getPropertyValue('--font-baloo') || 'sans-serif', body: root.getPropertyValue('--font-hind') || 'sans-serif' },
-          lang,
+          missPenalty: state.missPenalty,
+          missText: state.missPenalty > 0 ? `−${n(state.missPenalty)}` : '',
+          coinText: { 1: '৳', 5: n(5), 10: n(10) },
+          fonts,
           reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
           events: {
             coins: setCoins,
-            outletAhead: (side, name) =>
-              say(side === 'left' ? t(`বাঁ দিকে ChaJoy ${name}: সবুজ ম্যাটে পা দিন!`, `ChaJoy ${name} on the left: step on the lime mat!`) : t(`ডান দিকে ChaJoy ${name}: সবুজ ম্যাটে পা দিন!`, `ChaJoy ${name} on the right: step on the lime mat!`)),
+            coin: (value) => sounds.coin(value),
+            moved: (how) => sounds.play(how),
+            hit: (kind) => sounds.bump(kind),
+            outletAhead: (side, name) => {
+              sounds.play('outlet');
+              say(side === 'left' ? t(`বাঁ দিকে ChaJoy ${name}: সবুজ ম্যাটে পা দিন!`, `ChaJoy ${name} on the left: step on the lime mat!`) : t(`ডান দিকে ChaJoy ${name}: সবুজ ম্যাটে পা দিন!`, `ChaJoy ${name} on the right: step on the lime mat!`));
+            },
             enterOutlet: (name) => {
               setOutlet(name);
+              sounds.play('enter');
               go('ad');
             },
             missOutlet: (m) => {
               setMissed(m);
-              say(t(`ChaJoy মিস! −${state.missPenalty} কয়েন`, `Missed ChaJoy! −${state.missPenalty} coins`), 2000);
+              if (state.missPenalty === 0) return;
+              sounds.play('miss');
+              say(t(`ChaJoy মিস! −${n(state.missPenalty)} কয়েন`, `Missed ChaJoy! −${n(state.missPenalty)} coins`), 2000);
             },
             crash: (kind) => void finish(kind),
           },
-        });
-        engineRef.current = engine;
+        };
+        try {
+          engineRef.current = new Engine(canvasRef.current, options);
+        } catch {
+          // No WebGL: an old browser, or one with graphics switched off.
+          setError(NO_3D);
+          go('error');
+          return;
+        }
         countIn();
       } catch (e) {
         if (cancelled) return;
@@ -184,13 +233,25 @@ function Run({ state, onClose, onAgain }: { state: GameStateDto; onClose: () => 
     go('paused');
   }, [go]);
 
+  const toggleSound = useCallback(() => {
+    const off = !sounds.muted;
+    sounds.setMuted(off);
+    setMuted(off);
+  }, []);
+
   // Stop when the app goes to the background, and listen to the keyboard.
   useEffect(() => {
-    const onHidden = () => document.hidden && pause();
+    const onHidden = () => {
+      if (!document.hidden) return;
+      pause();
+      sounds.rest();
+    };
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'm' || e.key === 'M') toggleSound();
       if (phaseRef.current !== 'playing') return;
       if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') engineRef.current?.move(-1);
       else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') engineRef.current?.move(1);
+      else if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.key === ' ') engineRef.current?.jump();
       else if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') pause();
       else return;
       e.preventDefault();
@@ -201,26 +262,35 @@ function Run({ state, onClose, onAgain }: { state: GameStateDto; onClose: () => 
       document.removeEventListener('visibilitychange', onHidden);
       window.removeEventListener('keydown', onKey);
     };
-  }, [pause]);
+  }, [pause, toggleSound]);
 
-  // Swipe, or tap the left or right half of the road.
+  // Swipe left, right or up, or tap the left or right half of the road. A swipe counts as soon as it is clear which way it
+  // goes, not when the finger lifts, so the penguin answers at once.
   const touch = useRef<{ x: number; y: number } | null>(null);
   const onPointerDown = (e: React.PointerEvent) => {
     touch.current = { x: e.clientX, y: e.clientY };
+  };
+  const onPointerMove = (e: React.PointerEvent) => {
+    const start = touch.current;
+    if (!start || phaseRef.current !== 'playing') return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
+    touch.current = null;
+    if (Math.abs(dx) > Math.abs(dy)) engineRef.current?.move(dx < 0 ? -1 : 1);
+    else if (dy < 0) engineRef.current?.jump();
   };
   const onPointerUp = (e: React.PointerEvent) => {
     const start = touch.current;
     touch.current = null;
     if (!start || phaseRef.current !== 'playing') return;
-    const dx = e.clientX - start.x;
-    if (Math.abs(dx) > 28 && Math.abs(dx) > Math.abs(e.clientY - start.y)) return engineRef.current?.move(dx < 0 ? -1 : 1);
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     engineRef.current?.move(e.clientX < rect.left + rect.width / 2 ? -1 : 1);
   };
 
   const adDone = (bonus: number) => {
     setAdCoins((c) => c + bonus);
-    if (bonus > 0) engineRef.current?.celebrate(`+${bonus}`);
+    if (bonus > 0) engineRef.current?.addBonus(bonus, `+${n(bonus)}`);
     countIn();
   };
 
@@ -230,32 +300,46 @@ function Run({ state, onClose, onAgain }: { state: GameStateDto; onClose: () => 
     <div className="relative h-full w-full max-w-[520px] select-none overflow-hidden bg-[#3B3E44]">
       <canvas
         ref={canvasRef}
-        aria-label={tx('খেলার রাস্তা। বাঁ বা ডানে সোয়াইপ বা ট্যাপ করে লেন বদলান।', 'The road. Swipe or tap left or right to change lanes.')}
+        aria-label={tx('খেলার রাস্তা। বাঁ বা ডানে সোয়াইপ বা ট্যাপ করে লেন বদলান, উপরে সোয়াইপ করে লাফ দিন।', 'The road. Swipe or tap left or right to change lanes, and swipe up to jump.')}
         role="img"
         className="absolute inset-0 h-full w-full touch-none"
         onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
       />
 
-      {/* Coins, missed outlets, pause. */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3 pt-[max(12px,env(safe-area-inset-top))]">
+      {/* What the run has earned, with its poster bonuses and misses. */}
+      <div className="pointer-events-none absolute left-0 top-0 p-3 pt-[max(12px,env(safe-area-inset-top))]">
         <div className="flex flex-col gap-1.5">
           <span className="flex items-center gap-1.5 rounded-full bg-[#171717]/80 py-1 pl-1 pr-3 font-display text-[20px] font-bold text-white">
             <CoinIcon size={26} />
-            {n(coins)}
+            <span className={cn('tabular-nums', coins < 0 && 'text-[#FF8A9A]')}>{signed(n, coins)}</span>
           </span>
           {adCoins > 0 && <span className="w-fit rounded-full bg-[#97C334] px-2.5 py-0.5 text-[13px] font-bold text-[#171717]">{tx(`পোস্টার +${n(adCoins)}`, `Posters +${adCoins}`)}</span>}
           {missed > 0 && <span className="w-fit rounded-full bg-[#FF5C70] px-2.5 py-0.5 text-[13px] font-bold text-[#171717]">{tx(`মিস ${n(missed)} · −${n(missed * state.missPenalty)}`, `Missed ${missed} · −${missed * state.missPenalty}`)}</span>}
         </div>
-        <div className="pointer-events-auto flex gap-2">
-          <button type="button" onClick={pause} disabled={phase !== 'playing'} aria-label={tx('বিরতি', 'Pause')} className="flex size-11 items-center justify-center rounded-full bg-[#171717]/80 text-white disabled:opacity-50">
-            <Pause size={20} aria-hidden="true" />
-          </button>
-        </div>
       </div>
 
+      {/* Sound, and pause or close. Over the panels, so both can always be reached; the poster has its own top bar. */}
+      {phase !== 'ad' && (
+        <div className="absolute right-3 top-[max(12px,env(safe-area-inset-top))] z-30 flex gap-2">
+          <button type="button" onClick={toggleSound} aria-pressed={!muted} aria-label={tx('শব্দ', 'Sound')} title={muted ? tx('শব্দ চালু করুন', 'Turn sound on') : tx('শব্দ বন্ধ করুন', 'Turn sound off')} className="flex size-11 items-center justify-center rounded-full bg-[#171717]/80 text-white">
+            {muted ? <VolumeX size={20} aria-hidden="true" /> : <Volume2 size={20} aria-hidden="true" />}
+          </button>
+          {phase === 'paused' || phase === 'result' || phase === 'error' || phase === 'loading' ? (
+            <button type="button" onClick={phase === 'paused' ? () => go('confirm-quit') : onClose} aria-label={tx('বন্ধ করুন', 'Close')} className="flex size-11 items-center justify-center rounded-full bg-white/90 text-[#171717]">
+              <X size={20} aria-hidden="true" />
+            </button>
+          ) : (
+            <button type="button" onClick={pause} disabled={phase !== 'playing'} aria-label={tx('বিরতি', 'Pause')} className="flex size-11 items-center justify-center rounded-full bg-[#171717]/80 text-white disabled:opacity-50">
+              <Pause size={20} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      )}
+
       {banner && phase === 'playing' && (
-        <p role="status" className="pointer-events-none absolute inset-x-3 top-[max(76px,calc(env(safe-area-inset-top)+64px))] mx-auto max-w-[400px] rounded-2xl bg-[#F5D900] px-4 py-2.5 text-center text-[15px] font-bold text-[#171717] shadow-lg">
+        <p role="status" className="pointer-events-none absolute inset-x-3 top-[max(134px,calc(env(safe-area-inset-top)+122px))] mx-auto max-w-[400px] rounded-2xl bg-[#F5D900] px-4 py-2.5 text-center text-[15px] font-bold text-[#171717] shadow-lg">
           {l(banner)}
         </p>
       )}
@@ -265,6 +349,9 @@ function Run({ state, onClose, onAgain }: { state: GameStateDto; onClose: () => 
         <div className="absolute inset-x-0 bottom-0 flex justify-between p-4 pb-[max(16px,env(safe-area-inset-bottom))]">
           <button type="button" onPointerUp={(e) => e.stopPropagation()} onClick={() => engineRef.current?.move(-1)} aria-label={tx('বাঁয়ে যান', 'Move left')} className="flex size-14 items-center justify-center rounded-full bg-white/85 text-[#171717] shadow-lg active:scale-95">
             <ArrowLeft size={26} strokeWidth={2.6} aria-hidden="true" />
+          </button>
+          <button type="button" onPointerUp={(e) => e.stopPropagation()} onClick={() => engineRef.current?.jump()} aria-label={tx('লাফ দিন', 'Jump')} className="flex size-14 items-center justify-center rounded-full bg-[#97C334]/90 text-[#171717] shadow-lg active:scale-95">
+            <ArrowUp size={26} strokeWidth={2.6} aria-hidden="true" />
           </button>
           <button type="button" onPointerUp={(e) => e.stopPropagation()} onClick={() => engineRef.current?.move(1)} aria-label={tx('ডানে যান', 'Move right')} className="flex size-14 items-center justify-center rounded-full bg-white/85 text-[#171717] shadow-lg active:scale-95">
             <ArrowRight size={26} strokeWidth={2.6} aria-hidden="true" />
@@ -288,7 +375,7 @@ function Run({ state, onClose, onAgain }: { state: GameStateDto; onClose: () => 
         <Overlay>
           <Panel>
             <h2 className="font-display text-[28px] font-bold">{tx('বিরতি', 'Paused')}</h2>
-            <p className="text-[15px] text-muted">{tx(`এই রানে ${n(coins)} কয়েন`, `${n(coins)} coins in this run`)}</p>
+            <p className="text-[15px] text-muted">{tx(`এই রানে ${signed(n, coins)} কয়েন`, `${signed(n, coins)} coins in this run`)}</p>
             <Button size="lg" onClick={countIn} className="w-full"><Play size={20} aria-hidden="true" />{tx('আবার চালান', 'Keep running')}</Button>
             <Button variant="secondary" onClick={() => go('confirm-quit')} className="w-full">{tx('রান শেষ করুন', 'End this run')}</Button>
           </Panel>
@@ -330,11 +417,6 @@ function Run({ state, onClose, onAgain }: { state: GameStateDto; onClose: () => 
 
       {phase === 'result' && result && <Result result={result} crash={crash} state={state} onAgain={onAgain} onClose={onClose} />}
 
-      {(phase === 'paused' || phase === 'result' || phase === 'error' || phase === 'loading') && (
-        <button type="button" onClick={phase === 'paused' ? () => go('confirm-quit') : onClose} aria-label={tx('বন্ধ করুন', 'Close')} className="absolute right-3 top-[max(12px,env(safe-area-inset-top))] z-10 flex size-11 items-center justify-center rounded-full bg-white/90 text-[#171717]">
-          <X size={20} aria-hidden="true" />
-        </button>
-      )}
       <span className="sr-only" aria-live="polite">{phase === 'result' ? tx(`${n(distance)} মিটার`, `${n(distance)} metres`) : ''}</span>
     </div>
   );
@@ -346,8 +428,7 @@ function Run({ state, onClose, onAgain }: { state: GameStateDto; onClose: () => 
     go('finishing');
     try {
       const s = engine.stats;
-      setResult(await gameApi.finish(runId, { coins: s.coins, missed: s.missed, distance: s.distance }));
-      go('result');
+      showResult(await gameApi.finish(runId, { coins: s.coins, missed: s.missed, distance: s.distance }));
     } catch (e) {
       setError(errorText(e));
       go('error');
@@ -407,6 +488,7 @@ function AdBreak({ runId, outlet, onDone }: { runId: string; outlet: string; onD
   async function complete(viewId: string, attempt = 0): Promise<void> {
     try {
       const r = await gameApi.adWatched(viewId);
+      if (r.coins > 0) sounds.play('bonus');
       setEarned(r.coins);
     } catch (e) {
       // The phone's clock can run a little ahead of the server's: wait a moment and ask once more.
@@ -490,6 +572,9 @@ function AdBreak({ runId, outlet, onDone }: { runId: string; outlet: string; onD
 function Result({ result, crash, state, onAgain, onClose }: { result: RunResultDto; crash: ObstacleKind | 'quit'; state: GameStateDto; onAgain: () => void; onClose: () => void }) {
   const { tx, l, n } = useI18n();
   const progress = rewardProgress(result.balance, state.target);
+  // Below 0 when the missed outlets cost more than the run earned.
+  const earned = result.credited + result.adCoins - result.penalty;
+  const reached = hasReached(result, state);
   const rows: { label: string; value: string; tone?: 'good' | 'bad' }[] = [
     { label: tx('রাস্তার কয়েন', 'Coins from the road'), value: `+${n(result.credited)}`, tone: 'good' },
     ...(result.adCoins > 0 ? [{ label: tx('পোস্টার দেখার বোনাস', 'Poster bonuses'), value: `+${n(result.adCoins)}`, tone: 'good' as const }] : []),
@@ -499,8 +584,15 @@ function Result({ result, crash, state, onAgain, onClose }: { result: RunResultD
     <Overlay>
       <Panel wide>
         <p className="font-display text-[15px] font-bold uppercase tracking-wide text-muted">{l(CRASH[crash])}</p>
-        <h2 className="font-display text-[30px] font-bold leading-tight">{tx(`${n(result.distance)} মিটার`, `${n(result.distance)} m`)}</h2>
-        {result.newBest && result.distance > 0 && <p className="w-fit rounded-full bg-[#F5D900] px-3 py-1 text-[13px] font-extrabold text-[#171717]">{tx('নতুন রেকর্ড!', 'New best!')}</p>}
+        <h2 className="flex items-center gap-2 font-display text-[34px] font-bold leading-none"><CoinIcon size={32} />{tx(`${signed(n, earned)} কয়েন`, `${signed(n, earned)} coin${earned === 1 ? '' : 's'}`)}</h2>
+        <p className="text-[15px] font-semibold text-muted">{tx(`${n(result.distance)} মিটার দৌড়েছেন`, `You ran ${n(result.distance)} m`)}</p>
+        {result.newBest && result.distance > 0 && <p className="w-fit rounded-full bg-[#F5D900] px-3 py-1 text-[13px] font-extrabold text-[#171717]">{tx('এ পর্যন্ত সবচেয়ে লম্বা দৌড়!', 'Your longest run yet!')}</p>}
+        {result.weekRank !== null && (
+          <p className="flex w-full items-center justify-between gap-3 rounded-2xl bg-brand-soft px-3 py-2.5 text-left text-[15px] font-bold text-brand-ink">
+            <span className="flex items-center gap-2"><Trophy size={18} aria-hidden="true" className="shrink-0" />{tx(`এই সপ্তাহে ${n(result.weekRank)} নম্বরে`, `No. ${n(result.weekRank)} this week`)}</span>
+            <span className="shrink-0">{tx(`মোট ${n(result.weekCoins)}`, `${n(result.weekCoins)} in all`)}</span>
+          </p>
+        )}
         <dl className="flex w-full flex-col gap-1.5 rounded-2xl bg-surface2 p-3 text-left">
           {rows.map((r) => (
             <div key={r.label} className="flex items-center justify-between gap-3 text-[15px]">
@@ -526,7 +618,7 @@ function Result({ result, crash, state, onAgain, onClose }: { result: RunResultD
           </div>
         )}
         <Button size="lg" onClick={onAgain} className="w-full"><Play size={20} aria-hidden="true" />{tx('আবার খেলুন', 'Play again')}</Button>
-        <Button variant="secondary" onClick={onClose} className="w-full">{result.balance >= state.target && state.reward ? tx('রিওয়ার্ড নিন', 'Claim your reward') : tx('শেষ', 'Done')}</Button>
+        <Button variant="secondary" onClick={onClose} className="w-full">{reached ? tx('রিওয়ার্ড নিন', 'Claim your reward') : tx('শেষ', 'Done')}</Button>
       </Panel>
     </Overlay>
   );
@@ -540,13 +632,21 @@ function Panel({ children, wide }: { children: React.ReactNode; wide?: boolean }
   return <div className={cn('flex w-full flex-col items-center gap-3 rounded-[24px] bg-surface p-5 text-center text-ink shadow-2xl', wide ? 'max-w-[380px]' : 'max-w-[320px]')}>{children}</div>;
 }
 
-/** A gold taka coin, as on the road. */
-export function CoinIcon({ size = 24 }: { size?: number }) {
+/** Enough coins for the reward, and there is one. */
+const hasReached = (result: RunResultDto, state: GameStateDto) => state.reward !== null && result.balance >= state.target;
+
+/** A number that may be below 0, with a proper minus sign. */
+const signed = (n: (v: number) => string, value: number) => (value < 0 ? `−${n(-value)}` : n(value));
+
+/** A coin as on the road: a gold taka, a green five or a pink ten. */
+export function CoinIcon({ size = 24, value = 1 }: { size?: number; value?: CoinValue }) {
+  const { n } = useI18n();
+  const { face, deep, ink } = COIN_LOOK[value];
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-      <circle cx="12" cy="12" r="11" fill="#C99700" />
-      <circle cx="12" cy="12" r="8.6" fill="#F5D900" />
-      <text x="12" y="16.4" textAnchor="middle" fontSize="12" fontWeight="800" fill="#C99700">৳</text>
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" className="shrink-0">
+      <circle cx="12" cy="12" r="11" fill={deep} />
+      <circle cx="12" cy="12" r="8.6" fill={face} />
+      <text x="12" y="16.4" textAnchor="middle" fontSize="12" fontWeight="800" fill={value === 1 ? deep : ink}>{value === 1 ? '৳' : n(value)}</text>
     </svg>
   );
 }

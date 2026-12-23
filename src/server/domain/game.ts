@@ -1,19 +1,21 @@
 import 'server-only';
 import { db, type Tx } from '../db';
 import { fail } from '../errors';
-import { dhakaDayStart } from '@/lib/domain/time';
+import { dhakaDayStart, dhakaWeekEnd, dhakaWeekStart } from '@/lib/domain/time';
 import {
   AD_SLACK_MS,
+  LEADERBOARD_SIZE,
   MAX_AD_BONUSES_PER_DAY,
   gameSettingsFrom,
   hasReward,
   maxOutlets,
   missCharge,
+  publicName,
   runCredit,
   runSeconds,
   type GameSettings,
 } from '@/lib/domain/game';
-import type { AdCompleteDto, AdStartDto, GameAdDto, GameClaimDto, GameStateDto, RunResultDto, RunStartDto } from '@/lib/contracts/game';
+import type { AdCompleteDto, AdStartDto, GameAdDto, GameClaimDto, GameStateDto, LeaderboardDto, RunResultDto, RunStartDto } from '@/lib/contracts/game';
 import { writeAudit, type RequestContext } from './audit';
 import { toVoucherDto } from './dto';
 import { issueGameVoucher } from './ledger';
@@ -187,6 +189,7 @@ export async function finishRun(input: { customerId: string; runId: string; data
       data: { finishedAt: at, reported: input.data.coins, coins: credited, missed, distance: input.data.distance },
     });
     const previousBest = before._max.distance ?? 0;
+    const week = await standings(tx, input.customerId, at, 0);
     return {
       reported: input.data.coins,
       credited,
@@ -198,8 +201,58 @@ export async function finishRun(input: { customerId: string; runId: string; data
       distance: input.data.distance,
       best: Math.max(previousBest, input.data.distance),
       newBest: input.data.distance > previousBest,
+      weekCoins: week.you.coins,
+      weekRank: week.you.rank,
     };
   });
+}
+
+// ---------------------------------------------------------------------------------------------
+// The weekly leaderboard
+// ---------------------------------------------------------------------------------------------
+
+type Standing = { customerId: string; name: string | null; coins: number; rank: number; players: number };
+
+/**
+ * The coins each customer earned this week, best first: the top `size`, and the customer asking wherever they are. Two
+ * players with the same are placed by who got there first. They are added up from the week's part of the coin ledger every
+ * time (what was picked up and watched, less misses; spending on a reward does not count against anyone), so nothing has to
+ * be reset: when a new week starts there is simply nothing in it yet. Customers who deleted their account are left out.
+ */
+async function standings(tx: Tx, customerId: string, at: Date, size: number): Promise<{ top: Standing[]; you: LeaderboardDto['you']; players: number }> {
+  const rows = await tx.$queryRaw<Standing[]>`
+    WITH week AS (
+      SELECT e."customerId", c."name", SUM(e."amount") AS coins, MAX(e."createdAt") AS reached
+      FROM "CoinEntry" e JOIN "Customer" c ON c."id" = e."customerId"
+      WHERE e."kind" IN ('RUN', 'AD', 'MISS') AND e."createdAt" >= ${dhakaWeekStart(at)} AND e."createdAt" < ${dhakaWeekEnd(at)} AND c."deletedAt" IS NULL
+      GROUP BY e."customerId", c."name" HAVING SUM(e."amount") > 0
+    ), ranked AS (
+      SELECT "customerId", "name", coins,
+        ROW_NUMBER() OVER (ORDER BY coins DESC, reached, "customerId") AS rank, COUNT(*) OVER () AS players
+      FROM week
+    )
+    SELECT "customerId", "name", coins::float8 AS coins, rank::int AS rank, players::int AS players
+    FROM ranked WHERE rank <= ${size} OR "customerId" = ${customerId}::uuid ORDER BY rank
+  `;
+  const mine = rows.find((r) => r.customerId === customerId);
+  return {
+    top: rows.filter((r) => r.rank <= size),
+    you: { rank: mine?.rank ?? null, coins: mine?.coins ?? 0 },
+    // With nobody in the top list and no coins of their own there is no row to read the count from, and then it is 0.
+    players: rows[0]?.players ?? 0,
+  };
+}
+
+/** The leaderboard as the customer app shows it. Other players are a shortened name and their coins, nothing more. */
+export async function leaderboard(customerId: string, at = new Date()): Promise<LeaderboardDto> {
+  const { top, you, players } = await standings(db(), customerId, at, LEADERBOARD_SIZE);
+  return {
+    weekStart: dhakaWeekStart(at).toISOString(),
+    weekEnd: dhakaWeekEnd(at).toISOString(),
+    top: top.map((r) => ({ rank: r.rank, name: publicName(r.name), coins: r.coins, you: r.customerId === customerId })),
+    you,
+    players,
+  };
 }
 
 /**

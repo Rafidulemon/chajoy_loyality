@@ -256,7 +256,7 @@ export const settingsSave = z.object({
 // --- Penguin Run (the game) and its ads ---
 
 export const runFinish = z.object({
-  /** Coins picked up on the road, as the app counted them. The server caps what it credits. */
+  /** What the coins picked up on the road are worth together, as the app counted them. The server caps what it credits. */
   coins: z.number().int().min(0).max(100_000),
   /** Outlets run past. */
   missed: z.number().int().min(0).max(1_000),

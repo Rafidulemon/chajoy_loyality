@@ -32,6 +32,18 @@ export function dhakaMinuteOfDay(at: Date): number {
   return Math.floor(((at.getTime() + DHAKA_OFFSET) % DAY) / 60_000);
 }
 
+/** The instant the Dhaka week containing `at` begins: midnight at the start of Sunday, the first day of the week in Bangladesh. */
+export function dhakaWeekStart(at: Date): Date {
+  const day = dhakaDayStart(at);
+  const weekday = new Date(day.getTime() + DHAKA_OFFSET).getUTCDay(); // 0 is Sunday
+  return new Date(day.getTime() - weekday * DAY);
+}
+
+/** The instant the next Dhaka week begins (exclusive end of the week containing `at`). */
+export function dhakaWeekEnd(at: Date): Date {
+  return new Date(dhakaWeekStart(at).getTime() + 7 * DAY);
+}
+
 export const addDays = (at: Date, days: number) => new Date(at.getTime() + days * DAY);
 
 /** Whole days from `from` to `to`, rounded up, never below 0. Used for "3 days left". */

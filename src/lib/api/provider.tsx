@@ -2,14 +2,14 @@
 
 import { useEffect, type ReactNode } from 'react';
 import { SWRConfig } from 'swr';
+import { signInPath } from '@/lib/domain/url';
 import { fetcher, isApiError, setSignedOutHandler } from './client';
 
-/** Where to send someone whose session has ended. Staff screens go to the staff sign-in, everything else to the customer one. */
+/** Where to send someone whose session has ended: the sign-in page of the part of the app they were in. */
 function toSignIn() {
   const path = window.location.pathname;
-  if (path === '/login' || path === '/staff/login') return;
-  const staff = path.startsWith('/cashier') || path.startsWith('/owner');
-  window.location.assign(`${staff ? '/staff/login' : '/login'}?next=${encodeURIComponent(path)}`);
+  if (path.startsWith('/auth/')) return;
+  window.location.assign(`${signInPath(path)}?next=${encodeURIComponent(path)}`);
 }
 
 /**

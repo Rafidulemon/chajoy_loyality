@@ -23,7 +23,7 @@ function Standee() {
   const [origin, setOrigin] = useState('');
   const { branches } = useBranches();
   useEffect(() => setOrigin(window.location.origin), []);
-  const joinUrl = origin ? `${origin}/login` : '';
+  const joinUrl = origin ? `${origin}/auth/login` : '';
   const at = branches.find((b) => b.id === outlet);
 
   return (

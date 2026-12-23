@@ -76,7 +76,15 @@ export const pushSubscribe = z.object({
 });
 export const pushUnsubscribe = z.object({ endpoint: z.string().min(10).max(2048) });
 
-export const staffLogin = z.object({ phone, password, branchId: id.optional(), remember: z.boolean().optional() });
+export const staffLogin = z.object({
+  phone,
+  password,
+  /** The sign-in page used. The management one turns a cashier away. */
+  door: z.enum(['cashier', 'admin']).optional(),
+  branchId: id.optional(),
+  remember: z.boolean().optional(),
+});
+export const outletSwitch = z.object({ branchId: id });
 export const staffOtpVerify = z.object({ challengeId: id, code, branchId: id.optional(), remember: z.boolean().optional() });
 
 export const logoutRequest = z.object({ scope: z.enum(['customer', 'staff']), everywhere: z.boolean().optional() });

@@ -1,19 +1,20 @@
 import 'server-only';
 import { db } from '../db';
-import { fail } from '../errors';
+import { AppError, fail } from '../errors';
 import { hashPassword, verifyPassword } from '../crypto';
 import { log, maskPhone } from '../log';
-import { needsSignInCode, seesAllOutlets, type StaffRole } from '@/lib/domain/permissions';
+import { can, needsSignInCode, seesAllOutlets, type StaffRole } from '@/lib/domain/permissions';
 import type { StaffActor } from '../domain/stamps';
 import { consumeOtp, issueOtp } from './otp';
 import { assertGoodPassword, assertNotLocked, LOCK_MS, MAX_FAILURES } from './password';
-import { startStaffSession } from './session';
+import { moveStaffSession, startStaffSession, type StaffSession } from './session';
 
 /**
  * Staff sign-in (CA-18, MG-21).
  *
- * - A cashier signs in with phone number and password, and works at the one outlet they belong to.
- * - Everyone else signs in with phone number and password, then confirms a code sent by SMS (two steps).
+ * - A cashier signs in at /auth/cashier with phone number and password, and works at the one outlet they belong to.
+ * - Everyone else signs in with phone number and password, then confirms a code sent by SMS (two steps): at /auth/admin for the
+ *   management panel, or at /auth/cashier to work the counter. The door only decides where they land, never what they may do.
  * - Whoever adds an account chooses its first password. It only opens the door: until the person has set their own, every
  *   other request is refused (guard.ts).
  * - Five wrong passwords lock the account for 15 minutes. The answer to a wrong number and a wrong password is the same, and takes about as long.
@@ -26,7 +27,7 @@ type SignInOptions = { branchId?: string; remember?: boolean; ipHash: string | n
 
 export type StaffLoginResult = { status: 'ok'; staffId: string } | { status: 'otp_required'; challengeId: string; expiresInSec: number; resendAfterSec: number };
 
-export async function loginWithPassword(input: { phone: string; password: string } & SignInOptions): Promise<StaffLoginResult> {
+export async function loginWithPassword(input: { phone: string; password: string; door?: 'cashier' | 'admin' } & SignInOptions): Promise<StaffLoginResult> {
   const now = input.now ?? new Date();
   const staff = await db().staff.findUnique({ where: { phone: input.phone }, include: { branches: { select: { branchId: true } } } });
 
@@ -42,6 +43,9 @@ export async function loginWithPassword(input: { phone: string; password: string
     throw fail.unprocessable('INVALID_CREDENTIALS', 'Wrong phone number or password');
   }
   if (staff.failedLogins > 0) await db().staff.update({ where: { id: staff.id }, data: { failedLogins: 0 } });
+
+  // Said only after the right password, so the management sign-in does not reveal which numbers are cashiers.
+  if (input.door === 'admin' && !can(staff.role, 'dashboard.view')) throw new AppError('USE_CASHIER_SIGN_IN', 403, 'This is a cashier account. Sign in at /auth/cashier');
 
   // Fail early on a bad outlet choice, before a code is sent.
   await resolveBranch(staff, input.branchId);
@@ -88,6 +92,17 @@ export async function resolveBranch(staff: StaffWithBranches, requested?: string
   const chosen = requested ?? mine[0] ?? null;
   if (!chosen && staff.role !== 'MANAGER') throw fail.forbidden('No outlet is assigned to this account yet');
   return chosen;
+}
+
+/**
+ * Changes the outlet somebody works the counter at. An admin may stand in at any open outlet, a manager or branch owner at
+ * their own; a cashier has only one, so there is nothing to change.
+ */
+export async function switchOutlet(session: StaffSession, branchId: string): Promise<StaffSession> {
+  const { staff, allowedBranchIds } = session;
+  const chosen = await resolveBranch({ id: staff.id, role: staff.role, active: true, branches: allowedBranchIds.map((id) => ({ branchId: id })) }, branchId);
+  await moveStaffSession(session.sessionId, chosen!);
+  return { ...session, branchId: chosen };
 }
 
 async function recordFailure(staffId: string, now: Date) {

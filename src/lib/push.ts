@@ -83,6 +83,15 @@ export async function disablePush(): Promise<void> {
   await subscription.unsubscribe().catch(() => undefined);
 }
 
+/**
+ * Drops this browser's subscription without telling the server, for when somebody else has just signed in here and the
+ * customer's session is gone. The push service answers "gone" on the next send and the server then forgets the device.
+ */
+export async function forgetPush(): Promise<void> {
+  setOwner(null);
+  await (await currentSubscription())?.unsubscribe().catch(() => undefined);
+}
+
 /** Keeps the server's copy of this browser's subscription fresh (the push service can change it, and it also shows it is still in use). */
 export async function refreshSubscription(subscription: PushSubscription): Promise<void> {
   await api.put('/api/me/push', subscription.toJSON());

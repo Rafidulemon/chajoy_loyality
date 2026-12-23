@@ -42,6 +42,7 @@ const MESSAGES: Partial<Record<ErrorCode | 'NETWORK', Text>> = {
   PHONE_TAKEN: t('এই নম্বরে আগে থেকেই কার্ড আছে।', 'This number already has a card.'),
   PASSWORD_WEAK: t('পাসওয়ার্ডটি সহজে অনুমান করা যায় বা খুব ছোট। অন্য একটি দিন।', 'That password is too short or easy to guess. Choose another one.'),
   PASSWORD_CHANGE_REQUIRED: t('আগে নিজের পাসওয়ার্ড ঠিক করুন।', 'Set your own password first.'),
+  USE_CASHIER_SIGN_IN: t('এটি ক্যাশিয়ার অ্যাকাউন্ট। ক্যাশিয়ার লগইন পাতা থেকে লগইন করুন।', 'This is a cashier account. Use the cashier sign-in page.'),
   ACCOUNT_NOT_FOUND: t('এই নম্বরে এখনো কোনো কার্ড নেই। আগে সাইন আপ করুন।', 'There is no card with this number yet. Sign up first.'),
   GOOGLE_TAKEN: t('এই নম্বর বা Google অ্যাকাউন্ট অন্য একটি কার্ডের সঙ্গে যুক্ত। মোবাইল নম্বর ও পাসওয়ার্ড দিয়ে লগইন করুন।', 'This number or Google account is already linked to another card. Sign in with your mobile number and password.'),
   ALREADY_SET_UP: t('এই অ্যাকাউন্ট আগেই সেট আপ করা হয়েছে।', 'This account is already set up.'),

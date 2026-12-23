@@ -323,7 +323,7 @@ export default function SetupPage() {
     if (loading || error || mode) return;
     if (customer) setMode(customer.setupComplete ? 'edit' : 'first');
     else if (google) setMode('first');
-    else router.replace('/signup'); // nobody is signing up here
+    else router.replace('/auth/signup'); // nobody is signing up here
   }, [loading, error, mode, customer, google, router]);
 
   if (mode === 'edit' && customer) return <EditProfile customer={customer} />;

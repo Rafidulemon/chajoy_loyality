@@ -9,13 +9,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useSWR, { mutate } from 'swr';
 import type { CashierCustomerDto, CustomerRowDto, StampResultDto, StaffMeDto, StaffRoleDto, TodayDto } from '@/lib/contracts/dto';
-import { can, type Permission, type StaffRole } from '@/lib/domain/permissions';
+import { can, seesAllOutlets, type Permission, type StaffRole } from '@/lib/domain/permissions';
 import { dailyRoom } from '@/lib/domain/rules';
 import { avatarColor, initialOf } from '@/lib/format';
 import type { Text } from '@/lib/i18n';
 import { toFeedLine } from './adapters';
 import { ROLE_TEXT } from './admin-customers';
-import { isApiError, withQuery } from './client';
+import { useBranches } from './branches';
+import { api, isApiError, withQuery } from './client';
 import { errorText, isSignedOut } from './messages';
 
 const t = (bn: string, en: string): Text => ({ bn, en });
@@ -43,15 +44,26 @@ export const memberCode = (no: number) => `CJ-${String(no).padStart(6, '0')}`;
 /** The signed-in staff member and the outlet this session works at. `me` stays null until the first answer, so nothing is shown in its place. */
 export function useCashierMe() {
   const { data, error, isLoading } = useSWR<StaffMeDto>(cashierKeys.me, { revalidateOnFocus: false });
+  const { branches } = useBranches();
   const may = (permission: Permission) => !!data && can(data.role.toUpperCase() as StaffRole, permission);
+  // The outlets this person can stand in at: any for an admin, their own for a manager or branch owner. A cashier has one.
+  const outlets = !data ? [] : seesAllOutlets(data.role.toUpperCase() as StaffRole) ? branches : branches.filter((b) => data.allowedBranchIds.includes(b.id));
   return {
     me: data ?? null,
+    outlets,
     loading: isLoading,
     failed: !data && !!error,
     /** Whether this person may open the management panel, and may go over the daily limit without a manager's password. */
     opensPanel: may('dashboard.view'),
     overridesLimit: may('limit.override'),
   };
+}
+
+/** Works the counter at another outlet from now on. Today's figures and list belong to the outlet, so they are read again. */
+export async function switchOutlet(branchId: string) {
+  const me = await api.put<StaffMeDto>('/api/staff/outlet', { branchId });
+  await mutate(cashierKeys.me, me, { revalidate: false });
+  await mutate((key) => typeof key === 'string' && key.startsWith('/api/cashier/') && key !== cashierKeys.me);
 }
 
 /** One customer as the cashier sees them: card, what is allowed today, vouchers waiting. `notFound` for an id nobody has. */

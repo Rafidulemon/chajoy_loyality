@@ -2,14 +2,18 @@ import 'server-only';
 import type { Tx } from '../db';
 import type { Prisma } from '../db';
 import type { ActorType } from '@/generated/prisma/enums';
+import { seesAllOutlets, type StaffRole } from '@/lib/domain/permissions';
 
 export type Actor = { type: 'STAFF' | 'CUSTOMER' | 'SYSTEM'; id: string | null };
 
-/** The audit context of a request made by a signed-in staff member. */
-export const staffContext = (session: { staff: { id: string }; branchId: string | null }, requestId: string): RequestContext => ({
+/**
+ * The audit context of a request made by a signed-in staff member. An admin works for every outlet: the one their counter
+ * happens to be set to says nothing about a change in management, and would show it to that outlet's branch owner.
+ */
+export const staffContext = (session: { staff: { id: string; role: StaffRole }; branchId: string | null }, requestId: string): RequestContext => ({
   requestId,
   actor: { type: 'STAFF', id: session.staff.id },
-  branchId: session.branchId,
+  branchId: seesAllOutlets(session.staff.role) ? null : session.branchId,
 });
 
 /** Who is doing something, carried through a request so every write can name its author. */

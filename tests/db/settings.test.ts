@@ -24,7 +24,7 @@ const DAY = 86_400_000;
 
 beforeAll(async () => {
   branch = await makeBranch('Settings');
-  owner = await makeStaff('OWNER');
+  owner = await makeStaff('ADMIN');
   cashier = await makeStaff('CASHIER', [branch.id]);
 });
 afterEach(async () => {
@@ -80,9 +80,9 @@ describe('the owner settings', () => {
 
   it('a customer counts as inactive after the set number of days', async () => {
     const c = await makeCustomer({ at: new Date(Date.now() - 20 * DAY) });
-    expect((await getCustomerRow(db(), c.id, 'OWNER', new Date())).status).toBe('active');
+    expect((await getCustomerRow(db(), c.id, 'ADMIN', new Date())).status).toBe('active');
     await save({ inactiveAfterDays: 14 });
-    expect((await getCustomerRow(db(), c.id, 'OWNER', new Date())).status).toBe('inactive');
+    expect((await getCustomerRow(db(), c.id, 'ADMIN', new Date())).status).toBe('inactive');
   });
 
   it('new staff sessions use the idle time from the settings', async () => {

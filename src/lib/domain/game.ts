@@ -6,7 +6,7 @@
  * Coins are the points: there is no other score. They are kept until they are spent. The weekly leaderboard counts the coins
  * earned since Sunday, so there everyone starts again from 0 each week.
  *
- * The owner's settings live in one JSON value in the Setting table (key "game"); anything missing or out of range falls
+ * The admin's settings live in one JSON value in the Setting table (key "game"); anything missing or out of range falls
  * back to the default. The caps below are not settings: they are what the game itself can produce, so the server never
  * credits more than a real run could have earned, whatever the app reports.
  */

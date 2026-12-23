@@ -133,7 +133,7 @@ describe('checkUndo (BR-04)', () => {
   it('lets only the same cashier undo, but a manager or owner can undo anyone within the window', () => {
     expect(checkUndo({ ...base, actor: { id: 'cashier-2', role: 'CASHIER' } })).toEqual({ ok: false, reason: 'NOT_YOURS' });
     expect(checkUndo({ ...base, actor: { id: 'manager-1', role: 'MANAGER' } })).toEqual({ ok: true });
-    expect(checkUndo({ ...base, actor: { id: 'owner-1', role: 'OWNER' } })).toEqual({ ok: true });
+    expect(checkUndo({ ...base, actor: { id: 'owner-1', role: 'ADMIN' } })).toEqual({ ok: true });
   });
 
   it('refuses when the card no longer holds the stamps', () => {

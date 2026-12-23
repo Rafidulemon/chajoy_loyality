@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useSWRConfig } from 'swr';
 import { Facebook, FileText, Gift, HelpCircle, LogOut, Phone, Printer, QrCode, Shield, Timer, Undo2, UserX } from 'lucide-react';
 import { BrandIcon } from '@/components/brand';
-import { ChangePinButton } from '@/components/change-pin';
+import { ChangePasswordButton } from '@/components/change-password';
 import { LoadError, Skeleton } from '@/components/owner-feedback';
 import { OwnerHeader } from '@/components/owner-header';
 import { Badge, Button, ButtonLink, Card, Notice, inputClass } from '@/components/ui';
@@ -12,7 +12,7 @@ import { issueFields } from '@/lib/api/admin-config';
 import { useCan } from '@/lib/api/admin-customers';
 import { api } from '@/lib/api/client';
 import { errorText } from '@/lib/api/messages';
-import { signOut } from '@/lib/api/session';
+import { signOut, useSession } from '@/lib/api/session';
 import { ADMIN_SETTINGS_KEY, PUBLIC_SETTINGS_KEY, useAdminSettings } from '@/lib/api/settings';
 import { formatPhone } from '@/lib/domain/phone';
 import { SETTING_LIMITS, type AppSettings } from '@/lib/domain/settings';
@@ -58,6 +58,7 @@ function Row({ icon, color, label, sub, children, htmlFor }: { icon: ReactNode; 
 export default function SettingsPage() {
   const { tx, l, n } = useI18n();
   const can = useCan();
+  const { staff } = useSession();
   const owner = can('settings.manage');
   const { mutate } = useSWRConfig();
   const { settings, error, mutate: reload } = useAdminSettings();
@@ -146,7 +147,7 @@ export default function SettingsPage() {
       />
       {saved && <Notice>{tx('সেটিংস সেভ হয়েছে। গ্রাহকরা এক মিনিটের মধ্যে নতুন তথ্য দেখবেন।', 'Settings saved. Customers see the new details within a minute.')}</Notice>}
       {problem && <p role="alert" className="rounded-2xl bg-danger-soft px-4 py-3 text-[15px] font-bold text-danger">{l(problem)}</p>}
-      {!owner && <Notice tone="warn">{tx('সেটিংস শুধু মালিক বদলাতে পারেন।', 'Only the owner can change settings.')}</Notice>}
+      {!owner && <Notice tone="warn">{tx('সেটিংস শুধু অ্যাডমিন বদলাতে পারেন।', 'Only an admin can change settings.')}</Notice>}
 
       {error && !settings ? (
         <LoadError error={error} onRetry={() => void reload()} />
@@ -190,14 +191,14 @@ export default function SettingsPage() {
               <Row htmlFor="s-undoMinutes" icon={<Undo2 size={18} aria-hidden="true" />} color="#C5E47D" label={tx('স্ট্যাম্প বাতিলের সময়', 'Undo window')} sub={tx(`ক্যাশিয়ার এতক্ষণের মধ্যে নিজের দেওয়া স্ট্যাম্প বাতিল করতে পারবেন। ${range('undoMinutes', minutes).bn}`, `How long a cashier can undo stamps they just gave. ${range('undoMinutes', minutes).en}`)}>
                 {field('undoMinutes', { inputMode: 'numeric', suffix: minutes })}
               </Row>
-              <Row htmlFor="s-staffIdleMinutes" icon={<Timer size={18} aria-hidden="true" />} color="#F5D900" label={tx('নিষ্ক্রিয় থাকলে লগআউট', 'Sign staff out after')} sub={tx(`এতক্ষণ অ্যাপ ব্যবহার না করলে স্টাফ লগআউট হবেন। পরের লগইন থেকে প্রযোজ্য। ${range('staffIdleMinutes', minutes).bn}`, `Staff are signed out after this long without using the app. From their next sign-in. ${range('staffIdleMinutes', minutes).en}`)}>
+              <Row htmlFor="s-staffIdleMinutes" icon={<Timer size={18} aria-hidden="true" />} color="#F5D900" label={tx('নিষ্ক্রিয় থাকলে লগআউট', 'Sign staff out after')} sub={tx(`এতক্ষণ অ্যাপ ব্যবহার না করলে স্টাফ লগআউট হবেন, যদি না লগইনের সময় “মনে রাখুন”-এ টিক দেন। পরের লগইন থেকে প্রযোজ্য। ${range('staffIdleMinutes', minutes).bn}`, `Staff are signed out after this long without using the app, unless they ticked “Remember me”. From their next sign-in. ${range('staffIdleMinutes', minutes).en}`)}>
                 {field('staffIdleMinutes', { inputMode: 'numeric', suffix: minutes })}
               </Row>
               <div className="flex min-h-16 items-center gap-3 border-t border-line py-2">
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-xl text-navy" style={{ background: '#97C334' }}><Shield size={18} aria-hidden="true" /></span>
                 <span className="min-w-0 flex-1">
                   <span className="block font-semibold">{tx('দুই ধাপে লগইন', 'Two-step login')}</span>
-                  <span className="block text-[13px] text-muted">{tx('ম্যানেজার ও মালিককে PIN-এর পর SMS কোডও দিতে হয়। এটি বন্ধ করা যায় না।', 'Managers and owners enter a code after the PIN. It cannot be switched off.')}</span>
+                  <span className="block text-[13px] text-muted">{tx('ক্যাশিয়ার ছাড়া সবাইকে পাসওয়ার্ডের পর SMS কোডও দিতে হয়। এটি বন্ধ করা যায় না।', 'Everyone but cashiers enters a code after the password. It cannot be switched off.')}</span>
                 </span>
                 <Badge tone="brand">{tx('সবসময় চালু', 'Always on')}</Badge>
               </div>
@@ -237,10 +238,10 @@ export default function SettingsPage() {
               <h2 className="my-3 text-lg font-bold">{tx('আপনার অ্যাকাউন্ট', 'Your account')}</h2>
               <div className="flex min-h-16 items-center gap-3 border-t border-line py-2">
                 <span className="min-w-0 flex-1">
-                  <span className="block font-semibold">{tx('আপনার PIN', 'Your PIN')}</span>
+                  <span className="block font-semibold">{tx('আপনার পাসওয়ার্ড', 'Your password')}</span>
                   <span className="block text-[13px] text-muted">{tx('বদলালে অন্য সব ডিভাইস থেকে লগআউট হবে।', 'Changing it signs you out on your other devices.')}</span>
                 </span>
-                <ChangePinButton />
+                <ChangePasswordButton whose="staff" phone={staff?.phone} />
               </div>
               {confirmOut ? (
                 <div className="flex flex-col gap-3 border-t border-line py-3">

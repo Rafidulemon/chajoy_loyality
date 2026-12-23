@@ -1,5 +1,5 @@
 /**
- * Coordinates from what an owner pastes: a Google Maps link or "lat, lng". The place pin in a link (!3d…!4d…) wins over the
+ * Coordinates from what an admin pastes: a Google Maps link or "lat, lng". The place pin in a link (!3d…!4d…) wins over the
  * map's centre (@lat,lng), which is where the map was looking, not necessarily the outlet. Short links (maps.app.goo.gl)
  * hide the coordinates until they are opened, so they give null and the screen says to paste the full address instead.
  */

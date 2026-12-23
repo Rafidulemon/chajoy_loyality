@@ -17,7 +17,7 @@
     "db:status": "prisma migrate status",
     "db:seed": "prisma db seed",
     "db:verify": "tsx --conditions react-server scripts/verify-ledger.ts",
-    "db:create-owner": "tsx --conditions react-server scripts/create-owner.ts",
+    "db:create-admin": "tsx --conditions react-server scripts/create-admin.ts",
     "db:studio": "prisma studio",
     "push:keys": "node scripts/push-keys.cjs"
   },

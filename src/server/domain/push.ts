@@ -111,7 +111,7 @@ export async function notifyStamps(outcome: Pick<StampOutcome, 'entry' | 'card' 
   );
 }
 
-/** Customers whose card just filled without a stamp (the owner made the card smaller): each hears about the reward. */
+/** Customers whose card just filled without a stamp (an admin made the card smaller): each hears about the reward. */
 export async function notifyRewardsUnlocked(customerIds: string[]): Promise<void> {
   const queue = [...new Set(customerIds)];
   // A few at a time, so a big change does not open hundreds of connections at once.

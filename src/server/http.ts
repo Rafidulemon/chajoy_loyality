@@ -40,7 +40,8 @@ export type RouteBase<B, Q, P> = { req: Request; requestId: string; ipHash: stri
 const MAX_BODY_BYTES = 64 * 1024;
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
-function requestOrigin(req: Request): string {
+/** This site's own origin, for the cross-site check and for Google's way back. */
+export function requestOrigin(req: Request): string {
   const configured = env().APP_ORIGIN;
   if (configured) return new URL(configured).origin;
   const url = new URL(req.url);
@@ -134,11 +135,14 @@ export function customerRoute<B = undefined, Q = undefined, P = Record<string, s
 
 /** A route for signed-in staff. With `permission`, only roles that have it get in. The handler gets `staff`. */
 export function staffRoute<B = undefined, Q = undefined, P = Record<string, string>>(
-  spec: Spec<B, Q, P> & { permission?: Permission },
+  spec: Spec<B, Q, P> & { permission?: Permission; /** Open to someone who has not replaced their first password yet. */ firstPasswordOk?: boolean },
   handler: (c: RouteBase<B, Q, P> & { staff: StaffSession }) => Promise<unknown>,
 ): RouteFn {
-  return build(spec, async () => ({ staff: await requireStaff(spec.permission) }), handler);
+  return build(spec, async () => ({ staff: await requireStaff(spec.permission, spec.firstPasswordOk) }), handler);
 }
+
+/** The signed-in person as the staff-account rules see them. */
+export const staffManager = (s: StaffSession) => ({ id: s.staff.id, role: s.staff.role, branchIds: s.allowedBranchIds });
 
 export const created = (data: unknown) => NextResponse.json(data, { status: 201, headers: { 'Cache-Control': 'private, no-store' } });
 

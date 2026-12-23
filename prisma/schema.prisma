@@ -31,15 +31,22 @@ enum Language {
   EN
 }
 
+/// From least to most access (the Staff screen sorts by this order). What each may do is in src/lib/domain/permissions.ts.
 enum StaffRole {
   CASHIER
   MANAGER
-  OWNER
+  /// Runs one or more outlets: sees those outlets only, and manages their cashiers.
+  BRANCH_OWNER
+  /// Head office, all outlets.
+  ADMIN
+  /// An admin who also manages the admin accounts. The first one is made by `npm run db:create-admin`.
+  SUPER_ADMIN
 }
 
-/// Where a customer joined: in the app, at the counter (CA-03) or from management (MG-05).
+/// Who opened a customer's account: the customer ("self"), staff at the counter (CA-03) or management (MG-05).
+/// Someone who signs up by themself gets no welcome stamp (BR-17).
 enum JoinChannel {
-  APP
+  SELF
   COUNTER
   MANAGEMENT
 }
@@ -85,6 +92,7 @@ enum OfferStatus {
 }
 
 enum OtpPurpose {
+  /// A customer proves a number is theirs: to sign up, to finish a Google sign-up, or to set a new password.
   CUSTOMER_LOGIN
   STAFF_LOGIN
 }
@@ -196,20 +204,29 @@ model Customer {
   memberNo           Int         @unique @default(autoincrement())
   /// E.164, for example +8801712345678. One number is one account (BR-16).
   phone              String      @unique
-  /// Null until the customer finishes the profile step after the first sign-in.
+  /// Null until the customer finishes the first-time setup, unless staff or Google gave it.
   name               String?
-  /// Optional (BR-18). Only the day and month matter for the birthday offer.
+  /// Asked in the first-time setup and never changed afterwards (BR-18): it earns the birthday offer.
   birthday           DateTime?   @db.Date
   /// Offer SMS go only to customers who agreed (BR-22).
   smsConsent         Boolean     @default(false)
   language           Language    @default(EN)
   joinedVia          JoinChannel
   joinedAt           DateTime    @default(now()) @db.Timestamptz(3)
-  /// The staff member who added them at the counter or from management.
+  /// The staff member who added them at the counter or from management. Null when they signed up themself (joinedVia SELF).
   createdById        String?     @db.Uuid
   /// The outlet they were added at, for customers who joined at the counter. Feeds "which outlets enrol best" (section 15).
   joinedBranchId     String?     @db.Uuid
+  /// When the customer finished the first-time setup. Null for someone staff added who has not opened the app yet.
   profileCompletedAt DateTime?   @db.Timestamptz(3)
+  /// scrypt hash of the password (see src/server/crypto.ts). Null until the first-time setup.
+  passwordHash       String?
+  passwordChangedAt  DateTime?   @db.Timestamptz(3)
+  /// Wrong passwords in a row. After five, password sign-in is refused until lockedUntil (a code by SMS still works).
+  failedLogins       Int         @default(0)
+  lockedUntil        DateTime?   @db.Timestamptz(3)
+  /// The Google account that can sign in to this card: Google's permanent id for it ("sub"), never the email address.
+  googleSub          String?     @unique
   /// Private note for management (MG-06).
   internalNote       String?
   /// Set when the customer asks for deletion (BR-25): name, phone and note are wiped, the ledger stays.
@@ -237,25 +254,29 @@ model Customer {
 }
 
 model Staff {
-  id                String    @id @default(uuid(7)) @db.Uuid
+  id                 String    @id @default(uuid(7)) @db.Uuid
   /// E.164. Staff sign in with this number (CA-18).
-  phone             String    @unique
-  name              String
-  role              StaffRole
+  phone              String    @unique
+  name               String
+  /// Optional, to reach them. Not used to sign in.
+  email              String?
+  role               StaffRole
   /// Switched off instead of deleted, so history keeps its author (MG-17).
-  active            Boolean   @default(true)
-  /// scrypt hash of the PIN, "scrypt$N$r$p$salt$hash" (see src/server/crypto.ts). Null until one is set.
-  pinHash           String?
-  pinChangedAt      DateTime? @db.Timestamptz(3)
-  failedPinAttempts Int       @default(0)
-  /// Sign-in and manager-override approvals are refused until then (after too many wrong PINs).
-  lockedUntil       DateTime? @db.Timestamptz(3)
+  active             Boolean   @default(true)
+  /// scrypt hash of the password, "scrypt$N$r$p$salt$hash" (see src/server/crypto.ts). Null until one is set.
+  passwordHash       String?
+  passwordChangedAt  DateTime? @db.Timestamptz(3)
+  /// True while the password is the first one somebody else chose for them: they must set their own before anything else.
+  mustChangePassword Boolean   @default(false)
+  failedLogins       Int       @default(0)
+  /// Sign-in and manager-override approvals are refused until then (after too many wrong passwords).
+  lockedUntil        DateTime? @db.Timestamptz(3)
   /// Last request from any of this person's sessions (shown on the Staff screen). Each sign-in is a Session row.
-  lastSeenAt        DateTime? @db.Timestamptz(3)
-  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
-  updatedAt         DateTime  @updatedAt @db.Timestamptz(3)
+  lastSeenAt         DateTime? @db.Timestamptz(3)
+  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
 
-  /// Cashiers belong to exactly one outlet, managers to one or more. Owners have none: they see all outlets.
+  /// Cashiers belong to exactly one outlet, managers and branch owners to one or more. Admins have none: they see all outlets.
   branches       StaffBranch[]
   customersAdded Customer[]     @relation("CustomerAddedBy")
   stampEntries   StampEntry[]   @relation("StampEntryActor")
@@ -318,7 +339,7 @@ model StampEntry {
   reason         String?
   /// The entry this one cancels (an undo, BR-04). An entry can be cancelled once.
   reversesId     String?     @unique @db.Uuid
-  /// The manager or owner who approved going over the daily limit (BR-02).
+  /// The manager or admin who approved going over the daily limit (BR-02).
   overrideById   String?     @db.Uuid
   /// Sent by the cashier app so a retried request cannot stamp twice (CA-20).
   idempotencyKey String?
@@ -474,7 +495,7 @@ model OtpChallenge {
   id         String     @id @default(uuid(4)) @db.Uuid
   purpose    OtpPurpose
   phone      String
-  /// Set for staff sign-in, where the code is the second step after the PIN (MG-21).
+  /// Set for staff sign-in, where the code is the second step after the password (MG-21).
   staffId    String?    @db.Uuid
   codeHash   String
   attempts   Int        @default(0)
@@ -504,7 +525,7 @@ model Session {
   lastSeenAt  DateTime  @default(now()) @db.Timestamptz(3)
   /// Hard limit: the session is dead after this whatever happens.
   expiresAt   DateTime  @db.Timestamptz(3)
-  /// Staff sessions also end after this long without a request (CA-18). Null for customers.
+  /// Staff sessions also end after this long without a request (CA-18). Null for customers and for staff who ticked "Remember me".
   idleMinutes Int?
   revokedAt   DateTime? @db.Timestamptz(3)
   userAgent   String?

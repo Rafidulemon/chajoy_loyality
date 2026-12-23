@@ -7,13 +7,13 @@ import { ColumnChart, RankBars, Sparkline, TableView, type Column } from '@/comp
 import { LoadError, RefreshButton, Skeleton } from '@/components/owner-feedback';
 import { OwnerHeader } from '@/components/owner-header';
 import { Badge, ButtonLink, Card, CardTitle, IconChip, Segmented, inputClass, type Tone } from '@/components/ui';
-import { adminCustomersExportHref, dayOf, useAdminBranches, useAdminDashboard, useCan, weekdayOf } from '@/lib/api/admin-customers';
+import { adminCustomersExportHref, dayOf, useAdminBranches, useAdminDashboard, useCan, useOpensAnyCustomer, weekdayOf } from '@/lib/api/admin-customers';
 import { toFeedLine } from '@/lib/api/adapters';
 import { useProgram } from '@/lib/api/program';
 import { useSession } from '@/lib/api/session';
 import type { DashboardDays, DashboardDto } from '@/lib/contracts/admin';
 import type { ActivityType } from '@/lib/data';
-import type { Permission } from '@/lib/domain/permissions';
+import { seesAllOutlets, type Permission, type StaffRole } from '@/lib/domain/permissions';
 import { avatarColor, initialOf } from '@/lib/format';
 import { hour12 } from '@/lib/hours';
 import { useI18n, type Text } from '@/lib/i18n';
@@ -105,19 +105,22 @@ function QuickActions() {
     };
   }, [open]);
 
-  const primary: Action = { href: '/owner/customers?add=1', label: tx('গ্রাহক যোগ করুন', 'Add customer'), Icon: UserPlus, show: 'customers.list' };
+  // The one thing to do most: adding a customer, or for a branch owner (whose customers are added at the counter) a cashier.
+  const primary: Action = can('customers.edit')
+    ? { href: '/owner/customers?add=1', label: tx('গ্রাহক যোগ করুন', 'Add customer'), Icon: UserPlus, show: 'customers.edit' }
+    : { href: '/owner/staff?add=1', label: tx('ক্যাশিয়ার যোগ করুন', 'Add cashier'), Icon: UserPlus, show: 'staff.manage' };
   const everyday: Action[] = [
     { href: '/owner/outlets?add=1', label: tx('আউটলেট যোগ করুন', 'Add outlet'), Icon: MapPin, show: 'outlets.manage' },
     { href: '/owner/offers?add=1', label: tx('নতুন অফার', 'New offer'), Icon: Tag, show: 'offers.manage' },
     { href: '/owner/sms', label: tx('SMS পাঠান', 'Send SMS'), Icon: MessageSquare, show: 'sms.send' },
-    { href: '/standee?size=a5', label: tx('QR পোস্টার', 'QR poster'), Icon: Printer, show: 'dashboard.view', newTab: true },
+    { href: '/standee?size=a5', label: tx('QR পোস্টার', 'QR poster'), Icon: Printer, show: 'company.view', newTab: true },
   ].filter((a) => can(a.show as Permission)) as Action[];
   const more: Action[] = [
     { href: '/cashier/scan', label: tx('কাউন্টারে স্ক্যান', 'Scan at counter'), Icon: ScanLine, show: 'counter.work' },
     { href: '/owner/staff?add=1', label: tx('স্টাফ যোগ করুন', 'Add staff'), Icon: Users, show: 'staff.manage' },
     { href: adminCustomersExportHref({ segment: 'all', q: '' }), label: tx('গ্রাহক তালিকা ডাউনলোড (CSV)', 'Download customers (CSV)'), Icon: Download, show: 'customers.export', download: true },
     { href: '/owner/activity', label: tx('অ্যাক্টিভিটি লগ', 'Activity log'), Icon: History, show: 'audit.view' },
-  ].filter((a) => can(a.show as Permission)) as Action[];
+  ].filter((a) => can(a.show as Permission) && a.href !== primary.href) as Action[];
 
   const link = (a: Action, cls: string, onClick?: () => void) => {
     const body = (
@@ -206,9 +209,15 @@ function StatCard({ label, value, trend, note, spark, className }: { label: stri
   );
 }
 
+/** A customer's name in a list: a link to their page for those who may open anyone's, plain otherwise. */
+function CustomerLink({ id, link, className, children }: { id: string; link: boolean; className: string; children: ReactNode }) {
+  return link ? <Link href={`/owner/customers/${id}`} className={className}>{children}</Link> : <div className={className}>{children}</div>;
+}
+
 function Overview({ d, canEditProgram, onPickOutlet }: { d: DashboardDto; canEditProgram: boolean; onPickOutlet: (id: string) => void }) {
   const { tx, l, n } = useI18n();
   const can = useCan();
+  const opensAnyCustomer = useOpensAnyCustomer();
   const shop = useProgram();
   const { program } = shop;
   const compare = useTrend(d.days);
@@ -309,7 +318,7 @@ function Overview({ d, canEditProgram, onPickOutlet }: { d: DashboardDto; canEdi
             <dt className="text-muted">{tx('স্ট্যাম্পের মেয়াদ', 'Stamp expiry')}</dt><dd className="text-right font-bold">{program.expiryDays === 0 ? tx('কখনো না', 'Never') : tx(`${n(program.expiryDays)} দিন`, `${program.expiryDays} days`)}</dd>
             <dt className="text-muted">{tx('সক্রিয় সদস্য', 'Active members')}</dt><dd className="text-right font-bold">{n(tt.activeMembers)}</dd>
           </dl>
-          <ButtonLink href="/owner/program" variant="secondary" size="sm" className="mt-auto">{canEditProgram ? tx('প্রোগ্রাম এডিট করুন', 'Edit program') : tx('প্রোগ্রাম দেখুন', 'View program')}</ButtonLink>
+          {can('company.view') && <ButtonLink href="/owner/program" variant="secondary" size="sm" className="mt-auto">{canEditProgram ? tx('প্রোগ্রাম এডিট করুন', 'Edit program') : tx('প্রোগ্রাম দেখুন', 'View program')}</ButtonLink>}
         </Card>
       </div>
 
@@ -378,13 +387,13 @@ function Overview({ d, canEditProgram, onPickOutlet }: { d: DashboardDto; canEdi
                   {feed.map(({ f, line }) => (
                     <tr key={line.id}>
                       <td className="border-b border-line px-2 py-3">
-                        <Link href={`/owner/customers/${line.customerId}`} className="flex items-center gap-2.5 text-ink">
+                        <CustomerLink id={line.customerId} link={opensAnyCustomer} className="flex items-center gap-2.5 text-ink">
                           <IconChip color={avatarColor(line.customerId)} size={34} className="rounded-xl">{l(initialOf(f.customer.name))}</IconChip>
                           <span className="min-w-0">
                             <span className="block font-bold">{l(line.customerName)}</span>
                             {f.branch && <span className="block text-[13px] text-muted">{l(f.branch)}</span>}
                           </span>
-                        </Link>
+                        </CustomerLink>
                       </td>
                       <td className="border-b border-line px-2 py-3"><Badge wrap tone={ACTIVITY_TONE[line.type]}>{l(line.action)}</Badge></td>
                       <td className="border-b border-line px-2 py-3">{l(line.staff)}</td>
@@ -415,14 +424,14 @@ function Overview({ d, canEditProgram, onPickOutlet }: { d: DashboardDto; canEdi
             <div><h2 className="text-lg font-bold">{tx('সেরা গ্রাহক', 'Top customers')}</h2><p className="text-[13px] text-muted">{tx(`সবচেয়ে বেশি ভিজিট · ${period}`, `Most visits · ${period}`)}</p></div>
             {d.topCustomers.length === 0 && <p className="text-sm text-muted">{tx('এই সময়ে কোনো ভিজিট নেই।', 'No visits in this period.')}</p>}
             {d.topCustomers.map((c, i) => (
-              <Link key={c.id} href={`/owner/customers/${c.id}`} className="flex items-center gap-3 text-ink">
+              <CustomerLink key={c.id} id={c.id} link={opensAnyCustomer} className="flex items-center gap-3 text-ink">
                 <IconChip color={avatarColor(c.id)} size={42}>{l(initialOf(c.name))}</IconChip>
                 <span className="min-w-0 flex-1"><span className="block truncate font-bold">{c.name ?? tx('গ্রাহক', 'Customer')}</span><span className="block text-[13px] text-muted">{tx(`${n(c.visits)} ভিজিট`, `${n(c.visits)} ${c.visits === 1 ? 'visit' : 'visits'}`)}</span></span>
                 <span className="font-display text-xl font-extrabold text-muted">#{n(i + 1)}</span>
-              </Link>
+              </CustomerLink>
             ))}
           </Card>
-          <Card className="flex flex-col gap-3">
+          {can('offers.manage') && <Card className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2"><h2 className="text-lg font-bold">{tx('অফার', 'Offers')}</h2><Link href="/owner/offers" className="text-sm font-bold">{tx('পরিচালনা', 'Manage')}</Link></div>
             <div className="flex items-center gap-3">
               <span className="flex size-11 shrink-0 items-center justify-center rounded-[14px] bg-brand text-brand-on"><Tag size={22} aria-hidden="true" /></span>
@@ -434,12 +443,12 @@ function Overview({ d, canEditProgram, onPickOutlet }: { d: DashboardDto; canEdi
                 </span>
               </span>
             </div>
-          </Card>
-          <section aria-label={tx('SMS ব্যবহার', 'SMS usage')} className="flex flex-col gap-2.5 rounded-card border border-line bg-surface p-5">
+          </Card>}
+          {can('sms.send') && <section aria-label={tx('SMS ব্যবহার', 'SMS usage')} className="flex flex-col gap-2.5 rounded-card border border-line bg-surface p-5">
             <div className="flex items-baseline justify-between gap-2"><h2 className="text-lg font-bold">{tx('SMS ব্যবহার', 'SMS usage')}</h2><span className="font-extrabold">{tx(`${n(sms.balance)}টি বাকি`, `${n(sms.balance)} left`)}</span></div>
             <div className="h-2 overflow-hidden rounded-full bg-brand-soft"><div className="h-2 rounded-full bg-brand-dark" style={{ width: `${smsPool > 0 ? (sms.usedThisMonth / smsPool) * 100 : 0}%` }} /></div>
             <p className="text-[13px] text-muted">{tx(`এই মাসে ${n(sms.usedThisMonth)}টি SMS ব্যবহার হয়েছে`, `${n(sms.usedThisMonth)} SMS used this month`)}</p>
-          </section>
+          </section>}
         </div>
       </div>
     </>
@@ -450,22 +459,24 @@ export default function DashboardPage() {
   const { tx, l, n } = useI18n();
   const { staff } = useSession();
   const can = useCan();
-  const isOwner = staff?.role === 'owner';
+  const allOutlets = !!staff && seesAllOutlets(staff.role.toUpperCase() as StaffRole);
   const [branch, setBranch] = useState('');
   const [days, setDays] = useState<DashboardDays>(30);
   const { dashboard, error, refreshing, reload } = useAdminDashboard({ branch, days });
   const { branches } = useAdminBranches();
-  // The outlets this person may look at: all of them for the owner, their own for a manager.
-  const outlets = useMemo(() => (isOwner ? branches.filter((b) => b.active) : branches.filter((b) => staff?.allowedBranchIds.includes(b.id))), [branches, isOwner, staff]);
+  // The outlets this person may look at: all of them for an admin, their own for a manager or branch owner.
+  const outlets = useMemo(() => (allOutlets ? branches.filter((b) => b.active) : branches.filter((b) => staff?.allowedBranchIds.includes(b.id))), [branches, allOutlets, staff]);
   const picked = outlets.find((b) => b.id === branch);
 
   const scope = picked
     ? l(picked.name)
-    : isOwner
+    : allOutlets
       ? outlets.length > 0
         ? tx(`সব ${n(outlets.length)}টি আউটলেট`, `All ${outlets.length} outlets`)
         : tx('সব আউটলেট', 'All outlets')
-      : tx('আপনার আউটলেট', 'Your outlets');
+      : outlets.length === 1
+        ? l(outlets[0].name)
+        : tx('আপনার আউটলেট', 'Your outlets');
 
   const pickOutlet = (id: string) => {
     setBranch(id);
@@ -483,7 +494,7 @@ export default function DashboardPage() {
       <div className="flex flex-wrap items-center gap-2.5">
         {outlets.length > 1 && (
           <select aria-label={tx('আউটলেট', 'Outlet')} value={branch} onChange={(e) => setBranch(e.target.value)} className={`${inputClass.replace('w-full', '')} h-11 w-auto min-w-[200px] max-w-full`}>
-            <option value="">{isOwner ? tx('সব আউটলেট', 'All outlets') : tx('আমার সব আউটলেট', 'All my outlets')}</option>
+            <option value="">{allOutlets ? tx('সব আউটলেট', 'All outlets') : tx('আমার সব আউটলেট', 'All my outlets')}</option>
             {outlets.map((b) => <option key={b.id} value={b.id}>{l(b.name)}</option>)}
           </select>
         )}

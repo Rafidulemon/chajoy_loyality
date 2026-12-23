@@ -5,7 +5,7 @@ import { staffRoute } from '@/server/http';
 import { gameSettingsSave } from '@/lib/contracts/schemas';
 import type { AdminGameDto } from '@/lib/contracts/game';
 
-/** The game's settings and figures. Managers can see them; only the owner changes them. */
+/** The game's settings and figures. Managers can see them; only an admin changes them. */
 export const GET = staffRoute({ permission: 'ads.manage' }, async (): Promise<AdminGameDto> => adminGame());
 
 /** Saves the reward, coin target and rules. They apply to the next run and the next claim. */

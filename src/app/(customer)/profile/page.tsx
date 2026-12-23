@@ -2,7 +2,8 @@
 
 import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Bell, BellRing, Cake, ChevronRight, Clock, Facebook, FileText, Globe, HelpCircle, LogOut, Moon, Pencil, Phone, PhoneCall, Send, Shield, Smartphone, Trash2 } from 'lucide-react';
+import { Bell, BellRing, Cake, ChevronRight, Clock, Facebook, FileText, Globe, HelpCircle, KeyRound, LogOut, Moon, Pencil, Phone, PhoneCall, Send, Shield, Smartphone, Trash2 } from 'lucide-react';
+import { ChangePasswordButton } from '@/components/change-password';
 import { Button, Card, Notice, Segmented, Switch } from '@/components/ui';
 import { api } from '@/lib/api/client';
 import { errorText } from '@/lib/api/messages';
@@ -113,8 +114,14 @@ export default function ProfilePage() {
         </section>
         <Card className="px-5 py-2">
           <h2 className="my-3 text-lg font-bold">{tx('ব্যক্তিগত তথ্য', 'Personal info')}</h2>
-          <LinkRow icon={<Cake size={18} aria-hidden="true" />} color="#FF8FB1" label={tx('জন্মদিন', 'Birthday')} value={birthday ? l(birthday) : tx('যোগ করুন', 'Add')} href="/setup" />
+          {/* Set once in the first-time setup and never changed, so there is nothing to open. */}
+          <Row icon={<Cake size={18} aria-hidden="true" />} color="#FF8FB1" label={tx('জন্মদিন', 'Birthday')} sub={tx('এটি বদলানো যায় না', 'This cannot be changed')}>
+            <span className="text-sm text-muted">{birthday ? l(birthday) : '—'}</span>
+          </Row>
           <LinkRow icon={<Phone size={18} aria-hidden="true" />} color="#C5E47D" label={tx('মোবাইল নম্বর', 'Mobile number')} value={tx('যাচাই করা', 'Verified')} />
+          <Row icon={<KeyRound size={18} aria-hidden="true" />} color="#F5D900" label={tx('পাসওয়ার্ড', 'Password')}>
+            <ChangePasswordButton whose="customer" phone={me?.phone} />
+          </Row>
           <LinkRow icon={<Clock size={18} aria-hidden="true" />} color="#97C334" label={tx('স্ট্যাম্প ও রিওয়ার্ডের ইতিহাস', 'Stamp and reward history')} href="/history" />
         </Card>
       </div>
@@ -169,7 +176,7 @@ export default function ProfilePage() {
             <Link href="/notifications" className="font-bold text-ink underline underline-offset-4">{tx('দেখুন', 'Open')}</Link>
           </Row>
         </Card>
-        {/* What the owner set on the Settings screen: a row that goes nowhere is worse than no row, so only those that are set. */}
+        {/* What an admin set on the Settings screen: a row that goes nowhere is worse than no row, so only those that are set. */}
         {(help.contactPhone || help.facebookUrl || help.helpUrl || help.privacyUrl || help.termsUrl) && (
           <Card className="px-5 py-2">
             <h2 className="my-3 text-lg font-bold">{tx('সাহায্য', 'Help')}</h2>

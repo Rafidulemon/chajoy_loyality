@@ -1,5 +1,7 @@
 import type { ErrorCode } from '@/lib/contracts/errors';
+import { bnDigits } from '@/lib/format';
 import type { Text } from '@/lib/i18n';
+import { PASSWORD_MAX, PASSWORD_MIN, type PasswordProblem } from '@/lib/domain/password';
 import { ApiError, isApiError } from './client';
 
 const t = (bn: string, en: string): Text => ({ bn, en });
@@ -16,14 +18,14 @@ const MESSAGES: Partial<Record<ErrorCode | 'NETWORK', Text>> = {
   NOT_FOUND: t('খুঁজে পাওয়া যায়নি।', 'Not found.'),
   CONFLICT: t('একই সময়ে অন্য কিছু বদলে গেছে। আবার চেষ্টা করুন।', 'Something else changed at the same moment. Please try again.'),
   RATE_LIMITED: t('অনেকবার চেষ্টা করা হয়েছে। একটু পরে আবার চেষ্টা করুন।', 'Too many attempts. Please try again in a while.'),
-  INVALID_CREDENTIALS: t('মোবাইল নম্বর বা PIN ঠিক নয়।', 'The mobile number or PIN is not right.'),
-  ACCOUNT_LOCKED: t('অনেকবার ভুল PIN দেওয়া হয়েছে, তাই অ্যাকাউন্ট কিছুক্ষণের জন্য বন্ধ।', 'Too many wrong PINs, so the account is locked for a little while.'),
+  INVALID_CREDENTIALS: t('মোবাইল নম্বর বা পাসওয়ার্ড ঠিক নয়।', 'The mobile number or password is not right.'),
+  ACCOUNT_LOCKED: t('অনেকবার ভুল পাসওয়ার্ড দেওয়া হয়েছে, তাই পাসওয়ার্ড দিয়ে লগইন ১৫ মিনিটের জন্য বন্ধ।', 'Too many wrong passwords, so password sign-in is locked for 15 minutes.'),
   OTP_INVALID: t('কোডটি ঠিক নয় বা মেয়াদ শেষ। নতুন কোড চান।', 'That code is not right or has expired. Ask for a new one.'),
   OTP_TOO_MANY_ATTEMPTS: t('অনেকবার ভুল কোড দেওয়া হয়েছে। নতুন কোড চান।', 'Too many wrong codes. Ask for a new one.'),
   OTP_RATE_LIMITED: t('একটু অপেক্ষা করে আবার কোড চান।', 'Wait a moment before asking for another code.'),
   DAILY_LIMIT_REACHED: t('আজকের স্ট্যাম্পের সীমা শেষ।', 'The daily stamp limit is reached.'),
   EXCEEDS_CARD: t('কার্ড পূর্ণ করতে এতগুলো স্ট্যাম্প লাগবে না।', 'The card does not need that many stamps.'),
-  OVERRIDE_NOT_APPROVED: t('এটি কোনো ম্যানেজারের PIN নয়।', 'That is not a manager PIN.'),
+  OVERRIDE_NOT_APPROVED: t('এটি কোনো ম্যানেজারের পাসওয়ার্ড নয়।', 'That is not a manager’s password.'),
   UNDO_NOT_ALLOWED: t('এই স্ট্যাম্প আর বাতিল করা যাবে না। ম্যানেজারকে দিয়ে ঠিক করান।', 'These stamps cannot be undone any more. Ask a manager to adjust them.'),
   STAMPS_BELOW_ZERO: t('কার্ডে এর চেয়ে কম স্ট্যাম্প থাকতে পারে না।', 'A card cannot have fewer than 0 stamps.'),
   IDEMPOTENCY_KEY_REUSED: t('অনুরোধটি আগেই ব্যবহার হয়েছে। আবার চেষ্টা করুন।', 'That request was already used. Please try again.'),
@@ -38,7 +40,12 @@ const MESSAGES: Partial<Record<ErrorCode | 'NETWORK', Text>> = {
   OFFER_ENDED: t('অফারটির সময় শেষ।', 'This offer has ended.'),
   ALREADY_CLAIMED: t('আপনি এই অফার আগেই নিয়েছেন।', 'You already claimed this offer.'),
   PHONE_TAKEN: t('এই নম্বরে আগে থেকেই কার্ড আছে।', 'This number already has a card.'),
-  PROFILE_INCOMPLETE: t('আগে প্রোফাইল সম্পূর্ণ করুন।', 'Finish your profile first.'),
+  PASSWORD_WEAK: t('পাসওয়ার্ডটি সহজে অনুমান করা যায় বা খুব ছোট। অন্য একটি দিন।', 'That password is too short or easy to guess. Choose another one.'),
+  PASSWORD_CHANGE_REQUIRED: t('আগে নিজের পাসওয়ার্ড ঠিক করুন।', 'Set your own password first.'),
+  ACCOUNT_NOT_FOUND: t('এই নম্বরে এখনো কোনো কার্ড নেই। আগে সাইন আপ করুন।', 'There is no card with this number yet. Sign up first.'),
+  GOOGLE_TAKEN: t('এই নম্বর বা Google অ্যাকাউন্ট অন্য একটি কার্ডের সঙ্গে যুক্ত। মোবাইল নম্বর ও পাসওয়ার্ড দিয়ে লগইন করুন।', 'This number or Google account is already linked to another card. Sign in with your mobile number and password.'),
+  ALREADY_SET_UP: t('এই অ্যাকাউন্ট আগেই সেট আপ করা হয়েছে।', 'This account is already set up.'),
+  BIRTHDAY_LOCKED: t('জন্মতারিখ আর বদলানো যায় না।', 'The date of birth cannot be changed.'),
   VERSION_CONFLICT: t('অন্য কেউ এটি বদলে দিয়েছেন। পাতাটি রিফ্রেশ করে আবার চেষ্টা করুন।', 'Someone else changed this. Refresh the page and try again.'),
   SMS_BALANCE_LOW: t('SMS ব্যালেন্স যথেষ্ট নয়।', 'There is not enough SMS balance.'),
   NO_RECIPIENTS: t('এই গ্রুপে কেউ অফার SMS পেতে রাজি নেই।', 'Nobody in this group has agreed to receive offer SMS.'),
@@ -58,6 +65,14 @@ export function errorText(e: unknown): Text {
   const code = isApiError(e) ? e.code : undefined;
   return (code && MESSAGES[code]) || MESSAGES.INTERNAL!;
 }
+
+/** What is wrong with a new password, said plainly. */
+export const passwordProblemText = (problem: PasswordProblem): Text =>
+  ({
+    short: t(`কমপক্ষে ${bnDigits(String(PASSWORD_MIN))} অক্ষরের পাসওয়ার্ড দিন`, `Use at least ${PASSWORD_MIN} characters`),
+    long: t(`সর্বোচ্চ ${bnDigits(String(PASSWORD_MAX))} অক্ষর দেওয়া যায়`, `Use at most ${PASSWORD_MAX} characters`),
+    easy: t('এই পাসওয়ার্ড সহজে অনুমান করা যায়। অন্য একটি দিন (নিজের মোবাইল নম্বর নয়)', 'That password is easy to guess. Choose another one (not your mobile number)'),
+  })[problem];
 
 /** Seconds to wait, when the server said so (429). */
 export const retryAfter = (e: unknown): number | undefined => (e instanceof ApiError ? e.retryAfter : undefined);

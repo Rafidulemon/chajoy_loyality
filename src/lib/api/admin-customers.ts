@@ -31,7 +31,7 @@ export type CustomerListParams = { segment: CustomerSegment; q: string; sort: Cu
 
 export const adminCustomersKey = (p: CustomerListParams) => withQuery(ADMIN_CUSTOMERS_PATH, { segment: p.segment, q: p.q, sort: p.sort, page: p.page, pageSize: p.pageSize });
 export const adminCustomerKey = (id: string) => `${ADMIN_CUSTOMERS_PATH}/${id}`;
-/** The CSV file for a filter (owner only). A plain link: the server sends it as a download, so nothing is parsed here. */
+/** The CSV file for a filter (admins only). A plain link: the server sends it as a download, so nothing is parsed here. */
 export const adminCustomersExportHref = (p: Pick<CustomerListParams, 'segment' | 'q'>) => withQuery(`${ADMIN_CUSTOMERS_PATH}/export`, { segment: p.segment, q: p.q });
 
 // ---------------------------------------------------------------------------------------------
@@ -100,6 +100,12 @@ export type ActivityPage = { items: ActivityDto[]; nextBefore: Iso | null };
 /** The next page of a customer's timeline, older than `before` (the last page's `nextBefore`). The page can repeat the boundary row. */
 export const fetchCustomerActivity = (id: string, before: Iso) => api.get<ActivityPage>(withQuery(`${adminCustomerKey(id)}/activity`, { before, limit: 30 }));
 
+/**
+ * May this person open this customer's page? A branch owner may only open customers registered at their outlets, and the feeds
+ * also show others who were served there, so their names are not links.
+ */
+export const useOpensAnyCustomer = () => useCan()('customers.edit');
+
 /** Whether the signed-in person may do something, from the same table the server checks (src/lib/domain/permissions.ts). False until known. */
 export function useCan() {
   const { staff } = useSession();
@@ -122,7 +128,9 @@ export function useDebouncedValue<T>(value: T, ms = 300): T {
 // ---------------------------------------------------------------------------------------------
 
 export const ROLE_TEXT: Record<StaffRoleDto, Text> = {
-  owner: { bn: 'মালিক', en: 'Owner' },
+  super_admin: { bn: 'সুপার অ্যাডমিন', en: 'Super admin' },
+  admin: { bn: 'অ্যাডমিন', en: 'Admin' },
+  branch_owner: { bn: 'ব্রাঞ্চ ওনার', en: 'Branch owner' },
   manager: { bn: 'ম্যানেজার', en: 'Manager' },
   cashier: { bn: 'ক্যাশিয়ার', en: 'Cashier' },
 };

@@ -4,20 +4,20 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 // Management code ends sessions through next/headers, which only exists inside a request.
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined, set: () => undefined }) }));
 
-import { verifyPin } from '@/server/crypto';
+import { verifyPassword } from '@/server/crypto';
 import { closeDb, db } from '@/server/db';
 import { listCustomers } from '@/server/domain/admin-customers';
 import { createOffer, deleteOffer, listAdminOffers, setOfferStatus, updateOffer } from '@/server/domain/admin-offers';
 import { saveProgram } from '@/server/domain/admin-program';
 import { createCampaign, processCampaign, processDueCampaigns } from '@/server/domain/admin-sms';
-import { createStaff, ensureOwner, listStaff, resetStaffPin, updateStaff } from '@/server/domain/admin-staff';
+import { createStaff, ensureSuperAdmin, listStaff, resetStaffPassword, updateStaff } from '@/server/domain/admin-staff';
 import { dashboardFor } from '@/server/domain/dashboard';
 import { createCustomer, eraseCustomer } from '@/server/domain/customers';
 import { verifyLedger } from '@/server/domain/invariants';
 import { listLiveOffers } from '@/server/domain/offers';
 import { getProgram, toProgramDto } from '@/server/domain/program';
 import { adjustStamps, addStampsAtCounter } from '@/server/domain/stamps';
-import { isWeakPin } from '@/lib/domain/pin';
+import { passwordProblem } from '@/lib/domain/password';
 import type { OfferSave, ProgramSave, SmsCampaignCreate } from '@/lib/contracts/schemas';
 import { actorOf, cardOf, makeBranch, makeCustomer, makeStaff, resetProgram, uniquePhone } from './helpers';
 
@@ -31,8 +31,8 @@ const letters = () => Array.from({ length: 8 }, () => 'abcdefghijklmnop'[randomI
 
 beforeAll(async () => {
   branch = await makeBranch('Admin');
-  owner = await makeStaff('OWNER', [], { pin: '482913' });
-  manager = await makeStaff('MANAGER', [branch.id], { pin: '735918' });
+  owner = await makeStaff('ADMIN', [], { password: '482913' });
+  manager = await makeStaff('MANAGER', [branch.id], { password: '735918' });
 });
 afterEach(resetProgram);
 afterAll(async () => {
@@ -217,116 +217,133 @@ describe('offers (MG-12, MG-13, BR-19)', () => {
 });
 
 describe('staff accounts (MG-17)', () => {
-  it('makes a cashier with a first PIN that is shown once and stored only as a hash', async () => {
-    const made = await createStaff({ data: { name: 'New Cashier', phone: uniquePhone(), role: 'cashier', branchIds: [branch.id] }, ctx: ctx() });
-    expect(made.temporaryPin).toMatch(/^\d{6}$/);
-    expect(isWeakPin(made.temporaryPin)).toBe(false);
-    expect(made.staff).toMatchObject({ role: 'cashier', active: true, branches: [{ id: branch.id }] });
-    const row = await db().staff.findUniqueOrThrow({ where: { id: made.staff.id } });
-    expect(row.pinHash).not.toContain(made.temporaryPin);
-    expect(await verifyPin(made.temporaryPin, row.pinHash)).toBe(true);
-    expect(JSON.stringify(await db().auditLog.findFirstOrThrow({ where: { action: 'staff.create', entityId: made.staff.id } }))).not.toContain(made.temporaryPin);
+  const by = () => ({ id: owner.id, role: 'ADMIN' as const, branchIds: [] });
+  const FIRST = 'first-day-2026';
+  const cashierData = (name = 'New Cashier') => ({ name, phone: uniquePhone(), role: 'cashier' as const, branchIds: [branch.id], password: FIRST });
+
+  it('makes a cashier with the first password that was chosen, stored only as a hash, to be replaced at first sign-in', async () => {
+    const made = await createStaff({ data: { ...cashierData(), email: 'cashier@example.com' }, ctx: ctx(), by: by() });
+    expect(made).toMatchObject({ role: 'cashier', active: true, email: 'cashier@example.com', mustChangePassword: true, branches: [{ id: branch.id }] });
+    const row = await db().staff.findUniqueOrThrow({ where: { id: made.id } });
+    expect(await verifyPassword(FIRST, row.passwordHash)).toBe(true);
+    const audit = await db().auditLog.findFirstOrThrow({ where: { action: 'staff.create', entityId: made.id } });
+    expect(audit).toMatchObject({ actorId: owner.id, branchId: branch.id }); // who added them, and for which outlet
+    expect(JSON.stringify(audit)).not.toContain(FIRST);
+    await expect(createStaff({ data: { ...cashierData(), password: '12345678' }, ctx: ctx(), by: by() })).rejects.toMatchObject({ code: 'PASSWORD_WEAK' });
   });
 
   it('gives a cashier exactly one outlet, refuses unknown outlets and a number that is taken', async () => {
     const other = await makeBranch('Other');
     const phone = uniquePhone();
-    await expect(createStaff({ data: { name: 'Two outlets', phone, role: 'cashier', branchIds: [branch.id, other.id] }, ctx: ctx() })).rejects.toMatchObject({ code: 'VALIDATION' });
-    await expect(createStaff({ data: { name: 'Nowhere', phone, role: 'manager', branchIds: [randomUUID()] }, ctx: ctx() })).rejects.toMatchObject({ code: 'VALIDATION' });
-    await createStaff({ data: { name: 'Manager', phone, role: 'manager', branchIds: [branch.id, other.id] }, ctx: ctx() });
-    await expect(createStaff({ data: { name: 'Same number', phone, role: 'cashier', branchIds: [branch.id] }, ctx: ctx() })).rejects.toMatchObject({ code: 'PHONE_TAKEN' });
+    const make = (data: Partial<Parameters<typeof createStaff>[0]['data']>) => createStaff({ data: { ...cashierData(), phone, ...data }, ctx: ctx(), by: by() });
+    await expect(make({ branchIds: [branch.id, other.id] })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await expect(make({ branchIds: [] })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await expect(make({ role: 'manager', branchIds: [randomUUID()] })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await make({ role: 'branch_owner', branchIds: [branch.id, other.id] });
+    await expect(make({})).rejects.toMatchObject({ code: 'PHONE_TAKEN' });
   });
 
   it('signs a person out at once when their account is switched off or their role changes', async () => {
-    const made = await createStaff({ data: { name: 'Leaver', phone: uniquePhone(), role: 'cashier', branchIds: [branch.id] }, ctx: ctx() });
-    const live = () => db().session.create({ data: { tokenHash: randomUUID(), staffId: made.staff.id, expiresAt: new Date(Date.now() + DAY) } });
+    const made = await createStaff({ data: cashierData('Leaver'), ctx: ctx(), by: by() });
+    const live = () => db().session.create({ data: { tokenHash: randomUUID(), staffId: made.id, expiresAt: new Date(Date.now() + DAY) } });
     const s1 = await live();
-    await updateStaff({ id: made.staff.id, data: { active: false }, ctx: ctx(), actingStaffId: owner.id });
+    await updateStaff({ id: made.id, data: { active: false }, ctx: ctx(), by: by() });
     expect((await db().session.findUniqueOrThrow({ where: { id: s1.id } })).revokedAt).not.toBeNull();
-    expect((await db().staff.findUniqueOrThrow({ where: { id: made.staff.id } })).active).toBe(false);
+    expect((await db().staff.findUniqueOrThrow({ where: { id: made.id } })).active).toBe(false);
 
     const s2 = await live();
-    await updateStaff({ id: made.staff.id, data: { active: true, role: 'manager', branchIds: [branch.id] }, ctx: ctx(), actingStaffId: owner.id });
+    await updateStaff({ id: made.id, data: { active: true, role: 'branch_owner', branchIds: [branch.id] }, ctx: ctx(), by: by() });
     expect((await db().session.findUniqueOrThrow({ where: { id: s2.id } })).revokedAt).not.toBeNull();
   });
 
-  it('never edits an owner, and nobody can switch themselves off or change their own role', async () => {
-    await expect(updateStaff({ id: owner.id, data: { name: 'Hijack' }, ctx: ctx(), actingStaffId: manager.id })).rejects.toMatchObject({ code: 'FORBIDDEN' });
-    await expect(updateStaff({ id: manager.id, data: { active: false }, ctx: ctx(), actingStaffId: manager.id })).rejects.toMatchObject({ code: 'FORBIDDEN' });
-    await expect(updateStaff({ id: manager.id, data: { role: 'cashier' }, ctx: ctx(), actingStaffId: manager.id })).rejects.toMatchObject({ code: 'FORBIDDEN' });
-    await expect(updateStaff({ id: randomUUID(), data: { name: 'Nobody' }, ctx: ctx(), actingStaffId: owner.id })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  it('only lets a super admin make and change admins, and nobody change themselves here', async () => {
+    const root = await makeStaff('SUPER_ADMIN');
+    const asRoot = { id: root.id, role: 'SUPER_ADMIN' as const, branchIds: [] };
+    const adminData = { ...cashierData('Second Admin'), role: 'admin' as const, branchIds: [] };
+    await expect(createStaff({ data: adminData, ctx: ctx(), by: by() })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(createStaff({ data: { ...adminData, branchIds: [branch.id] }, ctx: ctx(), by: asRoot })).rejects.toMatchObject({ code: 'VALIDATION' });
+    const made = await createStaff({ data: adminData, ctx: ctx(), by: asRoot });
+    expect(made).toMatchObject({ role: 'admin', branches: [], stampsToday: null });
+
+    for (const id of [made.id, root.id, randomUUID()]) await expect(updateStaff({ id, data: { name: 'Hijack' }, ctx: ctx(), by: by() })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(updateStaff({ id: manager.id, data: { role: 'admin', branchIds: [] }, ctx: ctx(), by: by() })).rejects.toMatchObject({ code: 'FORBIDDEN' }); // no promoting to one's own level
+    await expect(resetStaffPassword({ id: made.id, password: FIRST, ctx: ctx(), by: by() })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(updateStaff({ id: owner.id, data: { active: false }, ctx: ctx(), by: by() })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(updateStaff({ id: made.id, data: { active: false }, ctx: ctx(), by: asRoot })).resolves.toMatchObject({ active: false });
+    expect((await listStaff(db(), by(), new Date())).map((s) => s.id)).toEqual(expect.arrayContaining([root.id, made.id, manager.id]));
   });
 
-  it('resets a forgotten PIN: a new one, the lockout cleared and every session ended', async () => {
-    const made = await createStaff({ data: { name: 'Forgetful', phone: uniquePhone(), role: 'cashier', branchIds: [branch.id] }, ctx: ctx() });
-    await db().staff.update({ where: { id: made.staff.id }, data: { failedPinAttempts: 3, lockedUntil: new Date(Date.now() + 600_000) } });
-    const s = await db().session.create({ data: { tokenHash: randomUUID(), staffId: made.staff.id, expiresAt: new Date(Date.now() + DAY) } });
-    const reset = await resetStaffPin({ id: made.staff.id, ctx: ctx(), actingStaffId: owner.id });
-    expect(reset.temporaryPin).not.toBe(made.temporaryPin);
-    const row = await db().staff.findUniqueOrThrow({ where: { id: made.staff.id } });
-    expect(row).toMatchObject({ failedPinAttempts: 0, lockedUntil: null });
-    expect(await verifyPin(reset.temporaryPin, row.pinHash)).toBe(true);
-    expect(await verifyPin(made.temporaryPin, row.pinHash)).toBe(false);
+  it('resets a forgotten password: a new first one, the lockout cleared and every session ended', async () => {
+    const made = await createStaff({ data: cashierData('Forgetful'), ctx: ctx(), by: by() });
+    await db().staff.update({ where: { id: made.id }, data: { mustChangePassword: false, failedLogins: 3, lockedUntil: new Date(Date.now() + 600_000) } });
+    const s = await db().session.create({ data: { tokenHash: randomUUID(), staffId: made.id, expiresAt: new Date(Date.now() + DAY) } });
+    await expect(resetStaffPassword({ id: made.id, password: 'second-try-88', ctx: ctx(), by: by() })).resolves.toMatchObject({ mustChangePassword: true });
+    const row = await db().staff.findUniqueOrThrow({ where: { id: made.id } });
+    expect(row).toMatchObject({ failedLogins: 0, lockedUntil: null, mustChangePassword: true });
+    expect(await verifyPassword('second-try-88', row.passwordHash)).toBe(true);
+    expect(await verifyPassword(FIRST, row.passwordHash)).toBe(false);
     expect((await db().session.findUniqueOrThrow({ where: { id: s.id } })).revokedAt).not.toBeNull();
   });
-});
 
-describe('stamps given today on a staff row', () => {
-  it('is the same on the list and on the rows that editing and resetting a PIN return', async () => {
+  it('shows the same stamps given today on the list and on the rows that editing and resetting return', async () => {
     const cashier = await makeStaff('CASHIER', [branch.id]);
     const customer = await makeCustomer();
     await addStampsAtCounter({ customerId: customer.id, count: 2, idempotencyKey: randomUUID(), actor: actorOf(cashier, branch.id) });
 
-    const listed = (await listStaff(db(), new Date())).find((s) => s.id === cashier.id);
-    const updated = await updateStaff({ id: cashier.id, data: { name: 'Renamed Cashier' }, ctx: ctx(), actingStaffId: owner.id });
-    const reset = await resetStaffPin({ id: cashier.id, ctx: ctx(), actingStaffId: owner.id });
-    expect([listed?.stampsToday, updated.stampsToday, reset.staff.stampsToday]).toEqual([2, 2, 2]);
+    const listed = (await listStaff(db(), by(), new Date())).find((s) => s.id === cashier.id);
+    const updated = await updateStaff({ id: cashier.id, data: { name: 'Renamed Cashier' }, ctx: ctx(), by: by() });
+    const reset = await resetStaffPassword({ id: cashier.id, password: FIRST, ctx: ctx(), by: by() });
+    expect([listed?.stampsToday, updated.stampsToday, reset.stampsToday]).toEqual([2, 2, 2]);
   });
 });
 
-describe('the first owner (setup script)', () => {
-  it('creates an owner with a PIN shown once and a record of who made it', async () => {
+describe('the first super admin (setup script)', () => {
+  it('is created with a password shown once and a record of who made it', async () => {
     const phone = uniquePhone();
-    const made = await ensureOwner({ phone, name: '  Test   Owner ' });
-    expect(made).toMatchObject({ created: true, name: 'Test Owner' });
-    expect(made.pin).toMatch(/^\d{6}$/);
-    expect(isWeakPin(made.pin)).toBe(false);
+    const made = await ensureSuperAdmin({ phone, name: '  Test   Admin ' });
+    expect(made).toMatchObject({ outcome: 'created', name: 'Test Admin' });
+    expect(passwordProblem(made.password!)).toBeNull();
     const row = await db().staff.findUniqueOrThrow({ where: { phone }, include: { branches: true } });
-    expect(row).toMatchObject({ role: 'OWNER', active: true, branches: [] });
-    expect(row.pinHash).not.toContain(made.pin);
-    expect(await verifyPin(made.pin, row.pinHash)).toBe(true);
+    expect(row).toMatchObject({ role: 'SUPER_ADMIN', active: true, mustChangePassword: true, branches: [] });
+    expect(await verifyPassword(made.password!, row.passwordHash)).toBe(true);
     const audit = await db().auditLog.findFirstOrThrow({ where: { action: 'staff.create', entityId: row.id } });
     expect(audit).toMatchObject({ actorType: 'SYSTEM', actorId: null });
-    expect(JSON.stringify(audit)).not.toContain(made.pin);
+    expect(JSON.stringify(audit)).not.toContain(made.password);
   });
 
-  it('refuses a missing name, an owner that exists already (unless asked for a new PIN) and anyone who is not an owner', async () => {
+  it('refuses a missing name, one that exists already (unless asked for a new password) and anyone who is something else', async () => {
     const phone = uniquePhone();
-    await expect(ensureOwner({ phone, name: 'x' })).rejects.toMatchObject({ code: 'VALIDATION' });
-    await expect(ensureOwner({ phone })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await expect(ensureSuperAdmin({ phone, name: 'x' })).rejects.toMatchObject({ code: 'VALIDATION' });
     expect(await db().staff.count({ where: { phone } })).toBe(0);
-
-    await ensureOwner({ phone, name: 'Real Owner' });
-    await expect(ensureOwner({ phone, name: 'Real Owner' })).rejects.toMatchObject({ code: 'PHONE_TAKEN' });
-    await expect(ensureOwner({ phone: manager.phone, name: 'Promoted', resetPin: true })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await ensureSuperAdmin({ phone, name: 'Real Admin' });
+    await expect(ensureSuperAdmin({ phone, name: 'Real Admin' })).rejects.toMatchObject({ code: 'PHONE_TAKEN' });
+    await expect(ensureSuperAdmin({ phone: manager.phone, name: 'Promoted', resetPassword: true, promote: true })).rejects.toMatchObject({ code: 'FORBIDDEN' });
     expect((await db().staff.findUniqueOrThrow({ where: { id: manager.id } })).role).toBe('MANAGER');
   });
 
-  it('gives an owner who forgot the PIN a new one, clears the lockout and signs them out everywhere', async () => {
+  it('promotes an existing admin, who keeps their password', async () => {
+    const admin = await makeStaff('ADMIN', [], { password: 'keep-this-one-5' });
+    await expect(ensureSuperAdmin({ phone: admin.phone })).rejects.toMatchObject({ code: 'FORBIDDEN' }); // only when asked to
+    await expect(ensureSuperAdmin({ phone: admin.phone, promote: true })).resolves.toEqual({ outcome: 'promoted', name: admin.name, password: null });
+    const row = await db().staff.findUniqueOrThrow({ where: { id: admin.id } });
+    expect(row).toMatchObject({ role: 'SUPER_ADMIN', passwordHash: admin.passwordHash });
+  });
+
+  it('gives a super admin who forgot the password a new one, clears the lockout and signs them out everywhere', async () => {
     const phone = uniquePhone();
-    const made = await ensureOwner({ phone, name: 'Forgetful Owner' });
+    const made = await ensureSuperAdmin({ phone, name: 'Forgetful Admin' });
     const row = await db().staff.findUniqueOrThrow({ where: { phone } });
-    await db().staff.update({ where: { id: row.id }, data: { failedPinAttempts: 4, lockedUntil: new Date(Date.now() + 600_000), active: false } });
+    await db().staff.update({ where: { id: row.id }, data: { failedLogins: 4, lockedUntil: new Date(Date.now() + 600_000), active: false } });
     const s = await db().session.create({ data: { tokenHash: randomUUID(), staffId: row.id, expiresAt: new Date(Date.now() + DAY) } });
 
-    const again = await ensureOwner({ phone, resetPin: true });
-    expect(again).toMatchObject({ created: false, name: 'Forgetful Owner' });
+    const again = await ensureSuperAdmin({ phone, resetPassword: true });
+    expect(again).toMatchObject({ outcome: 'reset', name: 'Forgetful Admin' });
     const after = await db().staff.findUniqueOrThrow({ where: { id: row.id } });
-    expect(after).toMatchObject({ failedPinAttempts: 0, lockedUntil: null, active: true });
-    expect(await verifyPin(again.pin, after.pinHash)).toBe(true);
-    expect(await verifyPin(made.pin, after.pinHash)).toBe(false);
+    expect(after).toMatchObject({ failedLogins: 0, lockedUntil: null, active: true });
+    expect(await verifyPassword(again.password!, after.passwordHash)).toBe(true);
+    expect(await verifyPassword(made.password!, after.passwordHash)).toBe(false);
     expect((await db().session.findUniqueOrThrow({ where: { id: s.id } })).revokedAt).not.toBeNull();
-    expect(await db().auditLog.count({ where: { action: 'staff.reset_pin', entityId: row.id, actorType: 'SYSTEM' } })).toBe(1);
+    expect(await db().auditLog.count({ where: { action: 'staff.reset_password', entityId: row.id, actorType: 'SYSTEM' } })).toBe(1);
   });
 });
 
@@ -345,22 +362,22 @@ describe('customer groups (section 15, MG-04)', () => {
     await adjustStamps({ customerId: ready.id, delta: 9, reason: 'fill the card', actor: actorOf(manager, null), ctx: ctx() });
 
     const names = async (segment: 'all' | 'active' | 'ready' | 'inactive') =>
-      (await listCustomers(db(), { query: { segment, q: token, sort: 'name', page: 1, pageSize: 50 }, role: 'OWNER', now })).items.map((i) => i.name?.replace(`${token} `, ''));
+      (await listCustomers(db(), { query: { segment, q: token, sort: 'name', page: 1, pageSize: 50 }, viewer: { role: 'ADMIN', branchIds: [] }, now })).items.map((i) => i.name?.replace(`${token} `, ''));
 
     expect(await names('all')).toEqual(['fresh', 'lapsed', 'old', 'ready', 'regular']);
     expect(await names('active')).toEqual(['fresh', 'regular']);
     expect(await names('ready')).toEqual(['ready']);
     expect(await names('inactive')).toEqual(['lapsed', 'old']);
 
-    const { counts } = await listCustomers(db(), { query: { segment: 'all', sort: 'recent', page: 1, pageSize: 5 }, role: 'OWNER', now });
+    const { counts } = await listCustomers(db(), { query: { segment: 'all', sort: 'recent', page: 1, pageSize: 5 }, viewer: { role: 'ADMIN', branchIds: [] }, now });
     expect(counts.all).toBe(counts.active + counts.ready + counts.inactive);
     void fresh;
   });
 
   it('shows a cashier only a masked phone number, and management the whole number', async () => {
     const c = await makeCustomer({ name: `mask ${letters()}` });
-    const asCashier = await listCustomers(db(), { query: { segment: 'all', q: c.name!, sort: 'recent', page: 1, pageSize: 5 }, role: 'CASHIER', now: new Date() });
-    const asManager = await listCustomers(db(), { query: { segment: 'all', q: c.name!, sort: 'recent', page: 1, pageSize: 5 }, role: 'MANAGER', now: new Date() });
+    const asCashier = await listCustomers(db(), { query: { segment: 'all', q: c.name!, sort: 'recent', page: 1, pageSize: 5 }, viewer: { role: 'CASHIER', branchIds: [] }, now: new Date() });
+    const asManager = await listCustomers(db(), { query: { segment: 'all', q: c.name!, sort: 'recent', page: 1, pageSize: 5 }, viewer: { role: 'MANAGER', branchIds: [] }, now: new Date() });
     expect(asCashier.items[0].phone).toMatch(/^\+880 1\dXX-XXX\d{3}$/);
     expect(asManager.items[0].phone).toBe(c.phone);
   });
@@ -368,7 +385,7 @@ describe('customer groups (section 15, MG-04)', () => {
   it('pages the list', async () => {
     const token = letters();
     for (let i = 0; i < 6; i++) await makeCustomer({ name: `${token} p${'abcdef'[i]}` });
-    const page = (n: number) => listCustomers(db(), { query: { segment: 'all', q: token, sort: 'name', page: n, pageSize: 5 }, role: 'OWNER', now: new Date() });
+    const page = (n: number) => listCustomers(db(), { query: { segment: 'all', q: token, sort: 'name', page: n, pageSize: 5 }, viewer: { role: 'ADMIN', branchIds: [] }, now: new Date() });
     const [one, two] = await Promise.all([page(1), page(2)]);
     expect(one.total).toBe(6);
     expect(one.items).toHaveLength(5);
@@ -394,7 +411,7 @@ describe('deleting a customer on request (BR-25, NF-08)', () => {
     expect((await db().session.findUniqueOrThrow({ where: { id: session.id } })).revokedAt).not.toBeNull();
     expect(await db().auditLog.count({ where: { action: 'customer.erase', entityId: c.id } })).toBe(1);
 
-    const again = await db().$transaction((tx) => createCustomer(tx, { phone: c.phone, name: 'Fresh start', joinedVia: 'APP' }));
+    const again = await db().$transaction((tx) => createCustomer(tx, { phone: c.phone, name: 'Fresh start', joinedVia: 'SELF' }));
     expect(again.customer.id).not.toBe(c.id);
     await expect(db().$transaction((tx) => eraseCustomer(tx, c.id, { actor: { type: 'CUSTOMER', id: c.id } }))).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });

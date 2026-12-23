@@ -1,7 +1,6 @@
 import 'server-only';
 import { z } from 'zod';
 import { maskPhone } from '@/lib/domain/phone';
-import { seesFullPhone, type StaffRole } from '@/lib/domain/permissions';
 import { voucherStatus } from '@/lib/domain/rules';
 import { DAY } from '@/lib/domain/time';
 import type { Branch, Card, Customer, Offer, Voucher } from '@/generated/prisma/client';
@@ -80,6 +79,12 @@ export function toOfferDto(o: Offer, extra?: { claims?: number }): OfferDto {
   };
 }
 
+/**
+ * Whether the first-time setup is done: everything it asks for is there. Worked out rather than stored, so it is also right
+ * for customers from before passwords existed and for someone who set a password but never gave their date of birth.
+ */
+export const isSetUp = (c: Pick<Customer, 'name' | 'birthday' | 'passwordHash'>): boolean => c.name !== null && c.birthday !== null && c.passwordHash !== null;
+
 export function toMeDto(c: Customer): MeDto {
   return {
     id: c.id,
@@ -90,12 +95,13 @@ export function toMeDto(c: Customer): MeDto {
     smsConsent: c.smsConsent,
     language: c.language === 'BN' ? 'bn' : 'en',
     joinedAt: c.joinedAt.toISOString(),
-    profileComplete: c.profileCompletedAt !== null,
+    setupComplete: isSetUp(c),
+    hasPassword: c.passwordHash !== null,
   };
 }
 
 /**
- * Active = a visit within `inactiveDays` (the owner's setting, 30 by default), Reward ready = at least one voucher waiting, Not seen = neither (section 15).
+ * Active = a visit within `inactiveDays` (the admin's setting, 30 by default), Reward ready = at least one voucher waiting, Not seen = neither (section 15).
  * A customer who joined in the app and has not been to a counter yet counts from the day they joined.
  */
 export function customerStatus(c: { lastVisitAt: Date | null; joinedAt: Date }, hasReadyVoucher: boolean, now: Date, inactiveDays: number): CustomerStatusDto {
@@ -106,12 +112,12 @@ export function customerStatus(c: { lastVisitAt: Date | null; joinedAt: Date }, 
 
 export type CustomerWithCard = Customer & { card: Card | null };
 
-export function toCustomerRowDto(c: CustomerWithCard, opts: { hasReadyVoucher: boolean; role: StaffRole; now: Date; inactiveDays: number }): CustomerRowDto {
+export function toCustomerRowDto(c: CustomerWithCard, opts: { hasReadyVoucher: boolean; fullPhone: boolean; now: Date; inactiveDays: number }): CustomerRowDto {
   return {
     id: c.id,
     memberNo: c.memberNo,
     name: c.name,
-    phone: seesFullPhone(opts.role) ? c.phone : maskPhone(c.phone),
+    phone: opts.fullPhone ? c.phone : maskPhone(c.phone),
     stamps: c.card?.stamps ?? 0,
     visits: c.card?.visits ?? 0,
     rewardsEarned: c.card?.rewardsEarned ?? 0,

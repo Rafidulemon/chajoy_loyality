@@ -99,7 +99,7 @@ async function campaignDtos(tx: Tx, where: Prisma.SmsCampaignWhereInput, take?: 
 }
 
 /**
- * Sets the SMS balance to what the gateway account holds (owner only). Campaigns are refused when it is too low, and each
+ * Sets the SMS balance to what the gateway account holds (admins only). Campaigns are refused when it is too low, and each
  * campaign takes from it as it sends. Recorded in the audit log with the old and the new number.
  */
 export async function setSmsBalance(input: { balance: number; ctx: RequestContext }): Promise<number> {

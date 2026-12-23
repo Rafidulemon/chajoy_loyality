@@ -6,14 +6,14 @@ import { settingsFrom, type AppSettings } from '@/lib/domain/settings';
 /** The Setting row that holds them (the SMS balance has its own row, "sms.balance"). */
 const KEY = 'app';
 
-/** The owner's settings, with defaults for anything never saved. One indexed read; fine inside a transaction. */
+/** The admin's settings, with defaults for anything never saved. One indexed read; fine inside a transaction. */
 export async function readSettings(tx: Tx = db()): Promise<AppSettings> {
   const row = await tx.setting.findUnique({ where: { key: KEY } });
   return settingsFrom(row?.value);
 }
 
 /**
- * Saves the settings (owner only). The audit log gets the fields that changed, before and after, so the activity log can
+ * Saves the settings (admins only). The audit log gets the fields that changed, before and after, so the activity log can
  * say exactly what was changed. Rules apply at once, except the staff idle time, which new sign-ins pick up.
  */
 export async function saveSettings(input: { data: AppSettings; ctx: RequestContext }): Promise<AppSettings> {

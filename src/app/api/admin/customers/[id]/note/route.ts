@@ -6,7 +6,7 @@ import { staffRoute } from '@/server/http';
 import { customerNote } from '@/lib/contracts/schemas';
 
 /** The private note on a customer (MG-06). The audit log records that it changed, not what it says. */
-export const PUT = staffRoute({ permission: 'customers.list', params: z.object({ id: z.uuid() }), body: customerNote }, async ({ staff, params, body, requestId }) => {
+export const PUT = staffRoute({ permission: 'customers.edit', params: z.object({ id: z.uuid() }), body: customerNote }, async ({ staff, params, body, requestId }) => {
   const note = body.note?.trim() ? body.note.trim() : null;
   await db().$transaction(async (tx) => {
     const found = await tx.customer.updateMany({ where: { id: params.id, deletedAt: null }, data: { internalNote: note } });

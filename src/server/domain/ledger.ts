@@ -118,7 +118,7 @@ export async function issueCardVouchers(
   input: { customerId: string; program: Program; times: number; triggerEntryId: string | null; at: Date },
 ): Promise<Voucher[]> {
   if (input.times <= 0) return [];
-  // How long a card reward lasts is the owner's setting (Settings screen), read when the card fills.
+  // How long a card reward lasts is the admin's setting (Settings screen), read when the card fills.
   const { rewardValidDays } = await readSettings(tx);
   const items = rewardItemsOf(input.program.rewardItems);
   const title = rewardTitle(items);

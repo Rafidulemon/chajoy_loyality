@@ -7,12 +7,14 @@ import { NextResponse, type NextRequest } from 'next/server';
  */
 const production = process.env.NODE_ENV === 'production';
 const CUSTOMER_COOKIE = production ? '__Host-cj_c' : 'cj_c';
+/** A Google sign-up that still needs a phone number (src/server/auth/google.ts): it may open the first-time setup before there is a session. */
+const GOOGLE_COOKIE = production ? '__Host-cj_g' : 'cj_g';
 const STAFF_COOKIE = production ? '__Host-cj_s' : 'cj_s';
 
 export function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
   const staffArea = pathname.startsWith('/cashier') || pathname.startsWith('/owner');
-  const hasCookie = req.cookies.has(staffArea ? STAFF_COOKIE : CUSTOMER_COOKIE);
+  const hasCookie = req.cookies.has(staffArea ? STAFF_COOKIE : CUSTOMER_COOKIE) || (pathname === '/setup' && req.cookies.has(GOOGLE_COOKIE));
   if (hasCookie) return NextResponse.next();
 
   const url = req.nextUrl.clone();

@@ -3,10 +3,12 @@
  * with the same rules). A phone number is normalised to E.164 while parsing, so everything behind it sees one form.
  */
 import { z } from 'zod';
+import { PASSWORD_MAX } from '@/lib/domain/password';
 import { normalizePhone } from '@/lib/domain/phone';
 import { isAllowedPushEndpoint } from '@/lib/domain/push';
 import { GAME_LIMITS } from '@/lib/domain/game';
 import { SETTING_LIMITS } from '@/lib/domain/settings';
+import { dhakaDayKey } from '@/lib/domain/time';
 
 const phone = z
   .string()
@@ -25,16 +27,41 @@ const name = z
   .transform((s) => s.replace(/\s+/g, ' ').trim())
   .pipe(z.string().min(2, 'The name is too short').max(80, 'The name is too long'));
 
-const pin = z.string().regex(/^\d{6}$/, 'The PIN is 6 digits');
+/** Only bounded here: whether a new password is good enough is judged by passwordProblem, which can say what is wrong with it. */
+const password = z.string().min(1, 'Enter the password').max(PASSWORD_MAX * 2);
 const code = z.string().regex(/^\d{6}$/, 'The code is 6 digits');
 const id = z.uuid();
+/** Empty text and null both mean "none". */
+const orEmpty = (v: unknown) => (v == null ? '' : v);
 
 // ---------------------------------------------------------------------------------------------
 // Sign-in
 // ---------------------------------------------------------------------------------------------
 
 export const customerOtpRequest = z.object({ phone });
-export const customerOtpVerify = z.object({ challengeId: id, code, language: z.enum(['bn', 'en']).optional() });
+export const customerOtpVerify = z.object({
+  challengeId: id,
+  code,
+  language: z.enum(['bn', 'en']).optional(),
+  /** True from the Google sign-up: link the Google account waiting in this browser to the number's card. */
+  google: z.boolean().optional(),
+});
+export const customerLogin = z.object({ phone, password });
+export const customerPasswordReset = z.object({ challengeId: id, code, newPassword: password });
+export const passwordChange = z.object({ currentPassword: password, newPassword: password });
+
+/** The answer Google sends the browser back with. */
+export const googleStart = z.object({ next: z.string().max(300).optional() });
+export const googleCallback = z.object({ code: z.string().max(2048).optional(), state: z.string().max(300).optional(), error: z.string().max(200).optional() });
+
+/** The first-time setup. What the account already has (a password, a date of birth) may be left out. */
+export const customerSetup = z.object({
+  name,
+  birthday: z.iso.date().refine((v) => v >= '1900-01-01' && v < dhakaDayKey(new Date()), 'Give a real date of birth').optional(),
+  password: password.optional(),
+  smsConsent: z.boolean(),
+  language: z.enum(['bn', 'en']).optional(),
+});
 
 /**
  * A browser's push subscription, as PushSubscription.toJSON() gives it. The address must be a real push service (see
@@ -49,8 +76,8 @@ export const pushSubscribe = z.object({
 });
 export const pushUnsubscribe = z.object({ endpoint: z.string().min(10).max(2048) });
 
-export const staffLogin = z.object({ phone, pin, branchId: id.optional() });
-export const staffOtpVerify = z.object({ challengeId: id, code, branchId: id.optional() });
+export const staffLogin = z.object({ phone, password, branchId: id.optional(), remember: z.boolean().optional() });
+export const staffOtpVerify = z.object({ challengeId: id, code, branchId: id.optional(), remember: z.boolean().optional() });
 
 export const logoutRequest = z.object({ scope: z.enum(['customer', 'staff']), everywhere: z.boolean().optional() });
 
@@ -61,7 +88,6 @@ export const logoutRequest = z.object({ scope: z.enum(['customer', 'staff']), ev
 export const profileUpdate = z
   .object({
     name: name.optional(),
-    birthday: z.iso.date().nullable().optional(),
     smsConsent: z.boolean().optional(),
     language: z.enum(['bn', 'en']).optional(),
   })
@@ -86,8 +112,8 @@ export const addStampsRequest = z.object({
   count: z.number().int().min(1).max(20),
   /** A fresh UUID per button press. Retrying the same request with the same key never stamps twice (CA-20). */
   idempotencyKey: id,
-  /** A manager's or owner's PIN, to go over the daily limit (BR-02). */
-  overridePin: pin.optional(),
+  /** A manager's or admin's password, to go over the daily limit (BR-02). */
+  overridePassword: password.optional(),
 });
 
 export const redeemRequest = z.object({ itemId: z.string().min(1).max(64).optional() });
@@ -165,23 +191,32 @@ export const offerSave = z
 
 export const offerStatus = z.object({ status: z.enum(['live', 'paused']) });
 
+const email = z.preprocess(orEmpty, z.string().trim().max(120).transform((v) => v || null).pipe(z.email('Enter a valid email address').nullable()));
+/** Which roles a person may actually give is decided by manageableRoles. Super admins are only made by the setup script. */
+const staffRole = z.enum(['cashier', 'manager', 'branch_owner', 'admin']);
+
 export const staffCreate = z.object({
   name,
   phone,
-  role: z.enum(['cashier', 'manager']),
-  branchIds: z.array(id).min(1, 'Pick an outlet').max(10),
+  email: email.optional(),
+  role: staffRole,
+  /** None for an admin, one for a cashier, one or more for a manager or branch owner. */
+  branchIds: z.array(id).max(10),
+  /** The first password, to hand over. They are asked to set their own when they first sign in. */
+  password,
 });
 
 export const staffUpdate = z
   .object({
     name: name.optional(),
-    role: z.enum(['cashier', 'manager']).optional(),
-    branchIds: z.array(id).min(1).max(10).optional(),
+    email: email.optional(),
+    role: staffRole.optional(),
+    branchIds: z.array(id).max(10).optional(),
     active: z.boolean().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, 'Nothing to change');
 
-export const changePin = z.object({ currentPin: pin, newPin: pin }).refine((v) => v.currentPin !== v.newPin, 'Choose a different PIN');
+export const staffPasswordReset = z.object({ password });
 
 export const branchHours = z
   .object({ openMinute: z.number().int().min(0).max(1439), closeMinute: z.number().int().min(1).max(1440) })
@@ -209,9 +244,6 @@ export const branchUpdate = z
   .refine((v) => (v.openMinute === undefined) === (v.closeMinute === undefined), 'Send both opening and closing time')
   .refine((v) => v.openMinute === undefined || v.closeMinute === undefined || v.closeMinute > v.openMinute, 'Closing time must be after opening time');
 
-/** Empty text and null both mean "none". */
-const orEmpty = (v: unknown) => (v == null ? '' : v);
-
 /** A link customers open: https only, or empty / null to have none. */
 const pageUrl = z.preprocess(
   orEmpty,
@@ -225,7 +257,7 @@ const pageUrl = z.preprocess(
 
 const limited = (key: keyof typeof SETTING_LIMITS) => z.number().int().min(SETTING_LIMITS[key].min).max(SETTING_LIMITS[key].max);
 
-/** The owner's settings (Settings screen). Empty text clears a contact detail or link. */
+/** The admin's settings (Settings screen). Empty text clears a contact detail or link. */
 export const settingsSave = z.object({
   contactPhone: z.preprocess(
     orEmpty,
@@ -340,6 +372,7 @@ export type CustomerOtpRequest = z.infer<typeof customerOtpRequest>;
 export type CustomerOtpVerify = z.infer<typeof customerOtpVerify>;
 export type StaffLogin = z.infer<typeof staffLogin>;
 export type StaffOtpVerify = z.infer<typeof staffOtpVerify>;
+export type CustomerSetup = z.infer<typeof customerSetup>;
 export type ProfileUpdate = z.infer<typeof profileUpdate>;
 export type AddStampsRequest = z.infer<typeof addStampsRequest>;
 export type RedeemRequest = z.infer<typeof redeemRequest>;

@@ -1,7 +1,7 @@
 /**
- * The owner's settings (Settings screen): how ChaJoy can be reached, and a few rules that used to be fixed in the code.
+ * The admin's settings (Settings screen): how ChaJoy can be reached, and a few rules that used to be fixed in the code.
  * Stored as one JSON value in the Setting table (key "app"); anything missing or out of range falls back to the default,
- * so a new database works before the owner has saved anything.
+ * so a new database works before an admin has saved anything.
  */
 
 export type AppSettings = {

@@ -12,6 +12,7 @@ export async function staffMe(session: StaffSession): Promise<StaffMeDto> {
     name: session.staff.name,
     role: session.staff.role.toLowerCase() as StaffMeDto['role'],
     phone: session.staff.phone,
+    mustChangePassword: session.mustChangePassword,
     branch: branch ? toBranchDto(branch) : null,
     allowedBranchIds: session.allowedBranchIds,
   };

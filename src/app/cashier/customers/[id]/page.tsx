@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { mutate } from 'swr';
 import { AlertTriangle, ArrowLeft, Gift, ShieldAlert, Undo2 } from 'lucide-react';
+import { PasswordField } from '@/components/auth/fields';
 import { Badge, Button, ButtonLink, Card, Field, Notice, Stepper } from '@/components/ui';
 import { toCustomer, toVoucher } from '@/lib/api/adapters';
 import { api, isApiError } from '@/lib/api/client';
@@ -23,7 +24,7 @@ const plural = (count: number, word: string) => (count === 1 ? word : `${word}s`
 
 const COMPLETED = t('কার্ড সম্পূর্ণ! গ্রাহকের ফোনে রিওয়ার্ড ভাউচার চলে গেছে।', 'Card complete! A reward voucher is now on the customer’s phone.');
 const OVERRIDDEN = t('ম্যানেজারের অনুমতিতে ১টি স্ট্যাম্প যোগ হয়েছে।', '1 stamp added with manager approval.');
-const PIN_SIX = t('PIN হলো ৬টি সংখ্যা', 'The PIN is 6 digits');
+const NEED_PASSWORD = t('ম্যানেজারের পাসওয়ার্ড লিখুন', 'Enter the manager’s password');
 const added = (count: number) => t(`${bnDigits(String(count))}টি স্ট্যাম্প যোগ হয়েছে। গ্রাহকের কার্ডে একটু পরেই দেখা যাবে।`, `${count} ${plural(count, 'stamp')} added. It will show on the customer’s card in a moment.`);
 const cancelled = (count: number) => t(`${bnDigits(String(count))}টি স্ট্যাম্প বাতিল করা হয়েছে।`, `${count} ${plural(count, 'stamp')} cancelled.`);
 const onlyMore = (room: number) => t(`আজ আর মাত্র ${bnDigits(String(room))}টি স্ট্যাম্প দেওয়া যাবে।`, `Only ${room} more ${plural(room, 'stamp')} can be given today.`);
@@ -82,7 +83,7 @@ export default function CashierCustomerPage() {
 function CustomerView({ data }: { data: CashierCustomerDto }) {
   const { tx, l, n } = useI18n();
   const shop = useProgram();
-  const { me, isManagement } = useCashierMe();
+  const { me, overridesLimit } = useCashierMe();
   const { customer: row, card, program, givenToday, roomToday } = data;
   const person = toCustomer(row);
   const key = cashierKeys.customer(row.id);
@@ -90,7 +91,7 @@ function CustomerView({ data }: { data: CashierCustomerDto }) {
   const limit = program.dailyLimit;
   const remaining = Math.max(0, total - card.stamps);
   const ready = data.readyVouchers.map((v) => toVoucher(v));
-  /** A manager or owner with no outlet cannot give stamps: the server records every stamp against an outlet. */
+  /** Someone with no outlet cannot give stamps: the server records every stamp against an outlet. */
   const noOutlet = !!me && me.branch === null;
 
   const [qty, setQty] = useState(1);
@@ -102,9 +103,9 @@ function CustomerView({ data }: { data: CashierCustomerDto }) {
   const [busy, setBusy] = useState(false);
   /** The server said no more stamps today, even though the screen's numbers had not caught up yet. */
   const [limitHit, setLimitHit] = useState(false);
-  const [pinOpen, setPinOpen] = useState(false);
-  const [pin, setPin] = useState('');
-  const [pinError, setPinError] = useState<Text | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [password, setPassword] = useState('');
+  const [passwordError, setPasswordError] = useState<Text | null>(null);
   /** The item picked for each voucher that offers a choice: voucher id -> item id. Nothing is picked for the cashier, unless there is only one item to pick. */
   const [pick, setPick] = useState<Record<string, string>>({});
   const pickedFor = (v: Voucher) => pick[v.id] ?? (v.choiceIds?.length === 1 ? v.choiceIds[0] : undefined);
@@ -150,21 +151,21 @@ function CustomerView({ data }: { data: CashierCustomerDto }) {
 
   const reload = () => void mutate(key);
   const refreshToday = () => void mutate(cashierKeys.today);
-  const closePin = () => {
-    setPinOpen(false);
-    setPin('');
-    setPinError(null);
+  const closeOverride = () => {
+    setAsking(false);
+    setPassword('');
+    setPasswordError(null);
   };
 
-  const addStamps = (input: { count: number; override?: boolean; pin?: string }) =>
+  const addStamps = (input: { count: number; override?: boolean; password?: string }) =>
     run(async () => {
       setMessage(null);
       const idempotencyKey = (keyRef.current ??= newIdempotencyKey());
       try {
-        const res = await api.post<StampResultDto>('/api/cashier/stamps', { customerId: row.id, count: input.count, idempotencyKey, ...(input.pin ? { overridePin: input.pin } : {}) });
+        const res = await api.post<StampResultDto>('/api/cashier/stamps', { customerId: row.id, count: input.count, idempotencyKey, ...(input.password ? { overridePassword: input.password } : {}) });
         keyRef.current = null;
         setQty(1);
-        closePin();
+        closeOverride();
         setLimitHit(false);
         setUndo(res.completed > 0 ? null : { entryId: res.entryId, count: res.added });
         setMessage(res.completed > 0 ? COMPLETED : input.override ? OVERRIDDEN : added(res.added));
@@ -174,9 +175,9 @@ function CustomerView({ data }: { data: CashierCustomerDto }) {
         checkSignedOut(e);
         if (!isUncertain(e)) keyRef.current = null;
         const code = isApiError(e) ? e.code : undefined;
-        if (input.pin && (code === 'OVERRIDE_NOT_APPROVED' || code === 'ACCOUNT_LOCKED')) {
-          setPin('');
-          setPinError(errorText(e));
+        if (input.password && (code === 'OVERRIDE_NOT_APPROVED' || code === 'ACCOUNT_LOCKED')) {
+          setPassword('');
+          setPasswordError(errorText(e));
           return;
         }
         if (code === 'DAILY_LIMIT_REACHED') {
@@ -236,10 +237,10 @@ function CustomerView({ data }: { data: CashierCustomerDto }) {
       }
     });
 
-  const submitPin = () => {
-    if (!/^\d{6}$/.test(pin)) return setPinError(PIN_SIX);
-    setPinError(null);
-    void addStamps({ count: 1, override: true, pin });
+  const submitPassword = () => {
+    if (!password) return setPasswordError(NEED_PASSWORD);
+    setPasswordError(null);
+    void addStamps({ count: 1, override: true, password });
   };
 
   const overrideLabel = tx('ম্যানেজার ওভাররাইড: ১টি স্ট্যাম্প', 'Manager override: add 1 stamp');
@@ -348,7 +349,7 @@ function CustomerView({ data }: { data: CashierCustomerDto }) {
           )}
 
           {noOutlet && (
-            <Notice tone="warn">{tx('আপনার অ্যাকাউন্টে কোনো আউটলেট ঠিক করা নেই, তাই স্ট্যাম্প দেওয়া যাবে না। মালিককে একটি আউটলেট দিতে বলুন।', 'No outlet is assigned to your account yet, so stamps cannot be given. Ask the owner to assign one.')}</Notice>
+            <Notice tone="warn">{tx('আপনার অ্যাকাউন্টে কোনো আউটলেট ঠিক করা নেই, তাই স্ট্যাম্প দেওয়া যাবে না। অ্যাডমিনকে একটি আউটলেট দিতে বলুন।', 'No outlet is assigned to your account yet, so stamps cannot be given. Ask an admin to assign one.')}</Notice>
           )}
 
           {blocked ? (
@@ -357,34 +358,19 @@ function CustomerView({ data }: { data: CashierCustomerDto }) {
                 <ShieldAlert size={20} className="mt-px shrink-0" aria-hidden="true" />
                 {tx(`দিনের সীমা শেষ: আজ ${n(givenToday)}টি স্ট্যাম্প দেওয়া হয়েছে (সীমা ${n(limit)}টি)।`, `Daily limit reached: ${givenToday} ${plural(givenToday, 'stamp')} given today (limit ${limit}).`)}
               </p>
-              {isManagement ? (
+              {overridesLimit ? (
                 <Button variant="danger" size="sm" className="self-start" disabled={busy || noOutlet} onClick={() => void addStamps({ count: 1, override: true })}>{overrideLabel}</Button>
-              ) : pinOpen ? (
-                <form onSubmit={(e) => { e.preventDefault(); submitPin(); }} className="flex flex-col gap-2.5 text-ink">
-                  <Field id="override-pin" label={tx('ম্যানেজারের ৬ সংখ্যার PIN', 'Manager’s 6-digit PIN')} hint={tx('ম্যানেজারকে নিজে PIN দিতে বলুন', 'Ask the manager to type their PIN')} error={pinError ? l(pinError) : undefined}>
-                    <input
-                      id="override-pin"
-                      type="password"
-                      inputMode="numeric"
-                      // Not "off" or a password hint: this is somebody else's PIN, so the browser must not fill in the cashier's own saved one.
-                      autoComplete="one-time-code"
-                      data-1p-ignore
-                      data-lpignore="true"
-                      maxLength={6}
-                      autoFocus
-                      placeholder="••••••"
-                      value={pin}
-                      onChange={(e) => { setPin(e.target.value.replace(/\D/g, '').slice(0, 6)); setPinError(null); }}
-                      className="h-14 w-full rounded-[14px] border-[1.5px] border-line2 bg-surface px-3.5 text-center font-mono text-2xl tracking-[0.4em] text-ink focus:border-brand focus:outline-none"
-                    />
-                  </Field>
+              ) : asking ? (
+                <form onSubmit={(e) => { e.preventDefault(); submitPassword(); }} className="flex flex-col gap-2.5 text-ink">
+                  {/* Not a password hint for the browser: this is somebody else's, so it must not fill in the cashier's own saved one. */}
+                  <PasswordField id="override-password" label={tx('ম্যানেজারের পাসওয়ার্ড', 'Manager’s password')} hint={tx('ম্যানেজারকে নিজে পাসওয়ার্ড লিখতে বলুন', 'Ask the manager to type their password')} value={password} onChange={(v) => { setPassword(v); setPasswordError(null); }} autoComplete="one-time-code" autoFocus error={passwordError ? l(passwordError) : undefined} />
                   <div className="flex flex-wrap gap-2">
-                    <Button type="submit" variant="danger" size="sm" disabled={busy || noOutlet || pin.length !== 6}>{busy ? tx('যাচাই হচ্ছে…', 'Checking…') : tx('অনুমতি দিন · ১টি স্ট্যাম্প', 'Approve · add 1 stamp')}</Button>
-                    <Button variant="ghost" size="sm" disabled={busy} onClick={closePin}>{tx('বাতিল', 'Cancel')}</Button>
+                    <Button type="submit" variant="danger" size="sm" disabled={busy || noOutlet || !password}>{busy ? tx('যাচাই হচ্ছে…', 'Checking…') : tx('অনুমতি দিন · ১টি স্ট্যাম্প', 'Approve · add 1 stamp')}</Button>
+                    <Button variant="ghost" size="sm" disabled={busy} onClick={closeOverride}>{tx('বাতিল', 'Cancel')}</Button>
                   </div>
                 </form>
               ) : (
-                <Button variant="danger" size="sm" className="self-start" disabled={busy || noOutlet} onClick={() => setPinOpen(true)}>{overrideLabel}</Button>
+                <Button variant="danger" size="sm" className="self-start" disabled={busy || noOutlet} onClick={() => setAsking(true)}>{overrideLabel}</Button>
               )}
             </div>
           ) : (

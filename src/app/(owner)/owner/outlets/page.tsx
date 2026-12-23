@@ -157,7 +157,7 @@ function Outlets() {
           </Button>
         )}
       </div>
-      {!canEdit && <p className="mb-2 text-[13px] text-muted">{tx('আউটলেট যোগ বা এডিট শুধু মালিক করতে পারেন।', 'Only the owner can add or edit outlets.')}</p>}
+      {!canEdit && <p className="mb-2 text-[13px] text-muted">{tx('আউটলেট যোগ বা এডিট শুধু অ্যাডমিন করতে পারেন।', 'Only an admin can add or edit outlets.')}</p>}
       {saved && <Notice>{tx(`${saved.bn} সেভ হয়েছে। গ্রাহকরা এক মিনিটের মধ্যে আউটলেট পেজে দেখবেন।`, `${saved.en} saved. Customers see it on the Outlets page within a minute.`)}</Notice>}
       {canEdit && open === 'new' && <OutletForm branch={null} onDone={done} />}
       {error && !branches.length ? (

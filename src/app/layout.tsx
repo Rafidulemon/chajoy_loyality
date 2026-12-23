@@ -3,7 +3,7 @@ import { cookies } from 'next/headers';
 import { Baloo_Da_2, Hind_Siliguri } from 'next/font/google';
 import { DemoRibbon } from '@/components/demo-ribbon';
 import { Providers } from '@/components/providers';
-import { isDemo } from '@/server/demo';
+import { googleButton, isDemo } from '@/server/demo';
 import './globals.css';
 
 const baloo = Baloo_Da_2({ subsets: ['bengali', 'latin'], weight: ['600', '700', '800'], variable: '--font-baloo', display: 'swap' });
@@ -33,7 +33,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang={lang} className={`${theme === 'dark' ? 'dark ' : ''}${baloo.variable} ${hind.variable}`}>
       <body>
-        <Providers lang={lang} theme={theme} demo={demo}>
+        <Providers lang={lang} theme={theme} demo={demo} google={googleButton()}>
           {demo && <DemoRibbon />}
           {children}
         </Providers>

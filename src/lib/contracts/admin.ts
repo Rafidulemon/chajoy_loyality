@@ -11,7 +11,7 @@ import type { ActivityDto, BranchDto, CardDto, CustomerRowDto, FeedItemDto, Iso,
 export type DashboardDays = 7 | 30 | 90;
 
 export type DashboardDto = {
-  /** The outlets the numbers cover, or null for all of them. A manager sees their own outlets only. */
+  /** The outlets the numbers cover, or null for all of them. A manager or branch owner sees their own outlets only. */
   branchIds: string[] | null;
   days: DashboardDays;
   /** Each figure for the period, and for the same length of time just before it (for the change). */
@@ -73,9 +73,14 @@ export type AdminCustomerDto = {
     smsConsent: boolean;
     language: 'bn' | 'en';
     joinedAt: Iso;
-    joinedVia: 'app' | 'counter' | 'management';
+    /** Who opened the account: the customer themself, staff at the counter, or management. */
+    joinedVia: 'self' | 'counter' | 'management';
     joinedBranch: TextPair | null;
-    /** Private note for management. */
+    /** The staff member who added them. Null when they signed up themself. */
+    createdBy: { name: string; role: StaffRoleDto } | null;
+    /** False for someone staff added who has not finished the first-time setup in the app. */
+    setupComplete: boolean;
+    /** Private note for management. Always null for a branch owner, who may not read it. */
     note: string | null;
   };
   card: CardDto;
@@ -111,16 +116,16 @@ export type StaffRowDto = {
   id: string;
   name: string;
   phone: string;
+  email: string | null;
   role: StaffRoleDto;
   active: boolean;
   branches: { id: string; name: TextPair }[];
   lastSeenAt: Iso | null;
+  /** Still on the first password they were given: they have not signed in and set their own yet. */
+  mustChangePassword: boolean;
   /** Stamps this person gave today (Dhaka time). Null for roles that do not work the counter. */
   stampsToday: number | null;
 };
-
-/** The PIN is shown once, when the account is made or reset, and is never stored in plain text. */
-export type StaffSecretDto = { staff: StaffRowDto; temporaryPin: string };
 
 export type AdminBranchDto = BranchDto & { staffCount: number; customerCount: number };
 

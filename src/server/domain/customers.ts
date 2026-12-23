@@ -1,13 +1,15 @@
 import 'server-only';
 import { fail } from '../errors';
+import { hashPassword } from '../crypto';
+import { assertGoodPassword } from '../auth/password';
 import { isUniqueViolation, type Tx } from '../db';
 import { normalizePhone, phoneSearchDigits } from '@/lib/domain/phone';
 import { dhakaDateColumn } from '@/lib/domain/time';
-import type { StaffRole } from '@/lib/domain/permissions';
+import { seesFullPhone, type StaffRole } from '@/lib/domain/permissions';
 import type { Customer } from '@/generated/prisma/client';
 import type { JoinChannel, Language } from '@/generated/prisma/enums';
 import type { CustomerRowDto } from '@/lib/contracts/dto';
-import { toCustomerRowDto, type CustomerWithCard } from './dto';
+import { isSetUp, toCustomerRowDto, type CustomerWithCard } from './dto';
 import { getProgramLocked } from './program';
 import { touchVisit, writeStamps } from './ledger';
 import { writeAudit, type RequestContext } from './audit';
@@ -21,6 +23,8 @@ export type NewCustomer = {
   smsConsent?: boolean;
   language?: Language;
   birthday?: Date | null;
+  /** The Google account that signs in to this card, for someone who signed up with it. */
+  googleSub?: string | null;
   /** The staff member adding them at the counter or from management. */
   createdById?: string | null;
   /** The outlet, for a customer added at the counter. */
@@ -29,8 +33,8 @@ export type NewCustomer = {
 };
 
 /**
- * Creates a customer with their card (BR-16: one number, one account), the welcome stamp when the program gives one
- * (BR-17, the same in the app, at the counter and from management) and the welcome notification.
+ * Creates a customer with their card (BR-16: one number, one account) and the welcome notification. When the program gives a
+ * welcome stamp, a customer added by staff gets it; one who signs up by themself does not (BR-17).
  */
 export async function createCustomer(tx: Tx, input: NewCustomer) {
   const at = input.at ?? new Date();
@@ -50,10 +54,10 @@ export async function createCustomer(tx: Tx, input: NewCustomer) {
         smsConsent: input.smsConsent ?? false,
         language: input.language ?? 'EN',
         birthday: input.birthday ?? null,
+        googleSub: input.googleSub ?? null,
         createdById: input.createdById ?? null,
         joinedBranchId: input.joinedVia === 'COUNTER' ? (input.branchId ?? null) : null,
         joinedAt: at,
-        profileCompletedAt: input.name ? at : null,
         card: { create: { createdAt: at } },
       },
       include: { card: true },
@@ -66,7 +70,7 @@ export async function createCustomer(tx: Tx, input: NewCustomer) {
   const atCounter = input.joinedVia === 'COUNTER' && !!input.branchId;
   let card = created.card!;
   let welcomeGiven = false;
-  if (program.welcomeBonus) {
+  if (program.welcomeBonus && input.joinedVia !== 'SELF') {
     const welcome = await writeStamps(tx, {
       customerId: created.id,
       card,
@@ -87,8 +91,11 @@ export async function createCustomer(tx: Tx, input: NewCustomer) {
   return { customer: created as Customer, card, welcomeGiven };
 }
 
-/** Which of these customers have a voucher waiting, then the row DTOs. One query for the whole page, not one per customer. */
-export async function toRows(tx: Tx, customers: CustomerWithCard[], role: StaffRole, now: Date): Promise<CustomerRowDto[]> {
+/**
+ * Which of these customers have a voucher waiting, then the row DTOs. One query for the whole page, not one per customer.
+ * `fullPhone` overrides what the role would see (a branch owner sees the full number of the customers of their own outlets).
+ */
+export async function toRows(tx: Tx, customers: CustomerWithCard[], role: StaffRole, now: Date, fullPhone = seesFullPhone(role)): Promise<CustomerRowDto[]> {
   if (!customers.length) return [];
   const ready = await tx.voucher.groupBy({
     by: ['customerId'],
@@ -97,7 +104,7 @@ export async function toRows(tx: Tx, customers: CustomerWithCard[], role: StaffR
   });
   const readySet = new Set(ready.map((r) => r.customerId));
   const { inactiveAfterDays } = await readSettings(tx);
-  return customers.map((c) => toCustomerRowDto(c, { hasReadyVoucher: readySet.has(c.id), role, now, inactiveDays: inactiveAfterDays }));
+  return customers.map((c) => toCustomerRowDto(c, { hasReadyVoucher: readySet.has(c.id), fullPhone, now, inactiveDays: inactiveAfterDays }));
 }
 
 /**
@@ -143,7 +150,7 @@ export async function getCustomerRow(tx: Tx, id: string, role: StaffRole, now: D
 }
 
 /**
- * BR-25, NF-08: a customer asks for their data to be deleted. Name, number, birthday, note and notifications are wiped and the
+ * BR-25, NF-08: a customer asks for their data to be deleted. Name, number, birthday, sign-in details, note and notifications are wiped and the
  * account is closed and signed out everywhere. The stamp ledger and vouchers stay: they hold no personal data, and the reports and
  * the audit trail still have to add up. The number is freed, so the same person can join again later as a new customer.
  */
@@ -152,7 +159,17 @@ export async function eraseCustomer(tx: Tx, customerId: string, ctx: RequestCont
   if (!found) throw fail.notFound('Customer');
   await tx.customer.update({
     where: { id: customerId },
-    data: { deletedAt: at, name: null, phone: `deleted:${customerId}`, birthday: null, internalNote: null, smsConsent: false, profileCompletedAt: null },
+    data: {
+      deletedAt: at,
+      name: null,
+      phone: `deleted:${customerId}`,
+      birthday: null,
+      passwordHash: null,
+      googleSub: null,
+      internalNote: null,
+      smsConsent: false,
+      profileCompletedAt: null,
+    },
   });
   await tx.notification.deleteMany({ where: { customerId } });
   await tx.pushSubscription.deleteMany({ where: { customerId } });
@@ -160,19 +177,50 @@ export async function eraseCustomer(tx: Tx, customerId: string, ctx: RequestCont
   await writeAudit(tx, ctx, { action: 'customer.erase', entityType: 'Customer', entityId: customerId, at });
 }
 
-export type ProfilePatch = { name?: string; birthday?: string | null; smsConsent?: boolean; language?: 'bn' | 'en' };
+export type FirstSetup = { name: string; /** "YYYY-MM-DD" */ birthday?: string; password?: string; smsConsent: boolean; language?: 'bn' | 'en' };
 
-/** The setup screen and the profile page (CU-02). Giving a name completes the profile. */
-export async function updateProfile(tx: Tx, customerId: string, patch: ProfilePatch, at = new Date()): Promise<Customer> {
-  const current = await tx.customer.findUniqueOrThrow({ where: { id: customerId }, select: { profileCompletedAt: true, name: true } });
+/**
+ * The first-time setup (CU-02), for everyone: people who sign up themselves and people a cashier added. It takes the name,
+ * the date of birth and a password in one go. Whatever the account already has may be left out. This is the only place a date
+ * of birth is written, and it never replaces one, so nobody can move their birthday to earn the birthday offer again.
+ */
+export async function completeSetup(tx: Tx, customerId: string, data: FirstSetup, at = new Date()): Promise<Customer> {
+  const current = await tx.customer.findFirst({ where: { id: customerId, deletedAt: null } });
+  if (!current) throw fail.notFound('Customer');
+  if (isSetUp(current)) throw fail.conflict('ALREADY_SET_UP', 'This account is already set up');
+
+  const saved = current.birthday?.toISOString().slice(0, 10);
+  if (saved && data.birthday && data.birthday !== saved) throw fail.conflict('BIRTHDAY_LOCKED', 'The date of birth cannot be changed');
+  if (!saved && !data.birthday) throw fail.validation({ issues: [{ path: 'birthday', message: 'Give your date of birth' }] });
+  if (!current.passwordHash && !data.password) throw fail.validation({ issues: [{ path: 'password', message: 'Choose a password' }] });
+  if (!current.passwordHash) assertGoodPassword(data.password!, current.phone);
+
+  // `updatedAt` guards against a second setup of the same account in another tab: the slower one is refused, not mixed in.
+  const done = await tx.customer.updateMany({
+    where: { id: customerId, updatedAt: current.updatedAt },
+    data: {
+      name: data.name,
+      smsConsent: data.smsConsent,
+      profileCompletedAt: at,
+      ...(saved ? {} : { birthday: new Date(`${data.birthday}T00:00:00.000Z`) }),
+      ...(current.passwordHash ? {} : { passwordHash: await hashPassword(data.password!), passwordChangedAt: at }),
+      ...(data.language ? { language: data.language === 'bn' ? ('BN' as const) : ('EN' as const) } : {}),
+    },
+  });
+  if (done.count === 0) throw fail.conflict('CONFLICT', 'Something else changed at the same moment. Try again');
+  return tx.customer.findUniqueOrThrow({ where: { id: customerId } });
+}
+
+export type ProfilePatch = { name?: string; smsConsent?: boolean; language?: 'bn' | 'en' };
+
+/** The profile page: name, offer SMS and language. The date of birth is not here on purpose (see completeSetup). */
+export async function updateProfile(tx: Tx, customerId: string, patch: ProfilePatch): Promise<Customer> {
   return tx.customer.update({
     where: { id: customerId },
     data: {
       ...(patch.name !== undefined ? { name: patch.name } : {}),
-      ...(patch.birthday !== undefined ? { birthday: patch.birthday ? new Date(`${patch.birthday}T00:00:00.000Z`) : null } : {}),
       ...(patch.smsConsent !== undefined ? { smsConsent: patch.smsConsent } : {}),
       ...(patch.language !== undefined ? { language: patch.language === 'bn' ? 'BN' : 'EN' } : {}),
-      ...(!current.profileCompletedAt && (patch.name ?? current.name) ? { profileCompletedAt: at } : {}),
     },
   });
 }

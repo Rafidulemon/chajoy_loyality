@@ -15,7 +15,7 @@ import { isApiError, withQuery } from './client';
 
 export const ADMIN_KEYS = {
   program: '/api/admin/program',
-  /** What saving a card of `total` stamps would complete right now (owner only). */
+  /** What saving a card of `total` stamps would complete right now (admins only). */
   programImpact: (total: number) => withQuery('/api/admin/program/impact', { total }),
   /** The public program every screen draws its card from. Update it after the program is saved so the cards redraw. */
   publicProgram: '/api/program',
@@ -24,7 +24,7 @@ export const ADMIN_KEYS = {
   offerStatus: (id: string) => `/api/admin/offers/${id}/status`,
   staff: '/api/admin/staff',
   staffOne: (id: string) => `/api/admin/staff/${id}`,
-  staffResetPin: (id: string) => `/api/admin/staff/${id}/reset-pin`,
+  staffResetPassword: (id: string) => `/api/admin/staff/${id}/reset-password`,
   sms: '/api/admin/sms',
   smsCampaigns: '/api/admin/sms/campaigns',
   smsSend: (id: string) => `/api/admin/sms/campaigns/${id}/send`,
@@ -53,7 +53,7 @@ export function useDebounced<T>(value: T, ms: number): T {
 
 /**
  * MG-09: how many cards and vouchers saving `draftTotal` stamps per card would complete. Only asked when the draft is smaller than
- * the saved card (a bigger card changes nobody) and `enabled` (the owner is editing). `impact` is null until the answer for the
+ * the saved card (a bigger card changes nobody) and `enabled` (an admin is editing). `impact` is null until the answer for the
  * number now on screen has arrived, so a stale figure for an earlier number is never shown. `error` is set when asking failed.
  */
 export function useProgramImpact(draftTotal: number, savedTotal: number | null, enabled: boolean) {
@@ -77,7 +77,7 @@ export function useAdminOffers(enabled = true) {
   return { rows, data, error, isLoading, mutate };
 }
 
-/** Everyone with an account (owner only). Pass `enabled=false` until the signed-in role is known to be the owner. */
+/** The accounts this person may see: everyone for an admin, their outlets' cashiers for a branch owner. Pass `enabled=false` for a role with no Staff screen. */
 export function useAdminStaff(enabled: boolean) {
   return useSWR<StaffRowDto[]>(enabled ? ADMIN_KEYS.staff : null);
 }
@@ -97,29 +97,6 @@ export function issueFields(e: unknown): string[] {
     return typeof path === 'string' && path ? [path.split('.')[0]] : [];
   });
   return [...new Set(fields)];
-}
-
-/** Copies text to the clipboard. Falls back to the old selection trick where the clipboard API is not allowed. False when both fail. */
-export async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    try {
-      const area = document.createElement('textarea');
-      area.value = text;
-      area.setAttribute('readonly', '');
-      area.style.position = 'fixed';
-      area.style.opacity = '0';
-      document.body.appendChild(area);
-      area.select();
-      const copied = document.execCommand('copy');
-      document.body.removeChild(area);
-      return copied;
-    } catch {
-      return false;
-    }
-  }
 }
 
 const DHAKA_MS = 6 * 3_600_000;

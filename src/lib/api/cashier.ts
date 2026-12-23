@@ -9,10 +9,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useSWR, { mutate } from 'swr';
 import type { CashierCustomerDto, CustomerRowDto, StampResultDto, StaffMeDto, StaffRoleDto, TodayDto } from '@/lib/contracts/dto';
+import { can, type Permission, type StaffRole } from '@/lib/domain/permissions';
 import { dailyRoom } from '@/lib/domain/rules';
 import { avatarColor, initialOf } from '@/lib/format';
 import type { Text } from '@/lib/i18n';
 import { toFeedLine } from './adapters';
+import { ROLE_TEXT } from './admin-customers';
 import { isApiError, withQuery } from './client';
 import { errorText, isSignedOut } from './messages';
 
@@ -33,13 +35,7 @@ export const cashierKeys = {
 
 export type CustomerListDto = { mode: 'search' | 'today'; items: CustomerRowDto[] };
 
-const ROLES: Record<StaffRoleDto, Text> = {
-  cashier: t('ক্যাশিয়ার', 'Cashier'),
-  manager: t('ম্যানেজার', 'Manager'),
-  owner: t('মালিক', 'Owner'),
-};
-
-export const roleLabel = (role: StaffRoleDto): Text => ROLES[role];
+export const roleLabel = (role: StaffRoleDto): Text => ROLE_TEXT[role];
 
 /** What the member sees on their card: "CJ-000123". The same format the customer app shows. */
 export const memberCode = (no: number) => `CJ-${String(no).padStart(6, '0')}`;
@@ -47,12 +43,14 @@ export const memberCode = (no: number) => `CJ-${String(no).padStart(6, '0')}`;
 /** The signed-in staff member and the outlet this session works at. `me` stays null until the first answer, so nothing is shown in its place. */
 export function useCashierMe() {
   const { data, error, isLoading } = useSWR<StaffMeDto>(cashierKeys.me, { revalidateOnFocus: false });
+  const may = (permission: Permission) => !!data && can(data.role.toUpperCase() as StaffRole, permission);
   return {
     me: data ?? null,
     loading: isLoading,
     failed: !data && !!error,
-    /** Managers and owners can go over the daily limit and open the management app; a cashier needs a manager's PIN for the limit. */
-    isManagement: !!data && data.role !== 'cashier',
+    /** Whether this person may open the management panel, and may go over the daily limit without a manager's password. */
+    opensPanel: may('dashboard.view'),
+    overridesLimit: may('limit.override'),
   };
 }
 

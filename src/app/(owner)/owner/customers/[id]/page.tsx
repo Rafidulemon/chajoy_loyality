@@ -8,7 +8,7 @@ import { ArrowLeft } from 'lucide-react';
 import { LoadError, Skeleton } from '@/components/owner-feedback';
 import { OwnerHeader } from '@/components/owner-header';
 import { Badge, Button, ButtonLink, Card, CardTitle, Field, IconChip, Notice, Stepper, inputClass } from '@/components/ui';
-import { adminCustomerKey, birthdayText, fetchCustomerActivity, fullDate, memberCode, useAdminCustomer, useRefreshCustomers } from '@/lib/api/admin-customers';
+import { adminCustomerKey, birthdayText, fetchCustomerActivity, fullDate, memberCode, ROLE_TEXT, useAdminCustomer, useCan, useRefreshCustomers } from '@/lib/api/admin-customers';
 import { toCustomer, toTimelineEntry } from '@/lib/api/adapters';
 import { api, isApiError } from '@/lib/api/client';
 import { useProgram } from '@/lib/api/program';
@@ -199,7 +199,7 @@ function NoteCard({ id, note }: { id: string; note: string | null }) {
   return (
     <Card className="flex flex-col gap-2">
       <label htmlFor="note" className="text-lg font-bold">{tx('ব্যক্তিগত নোট', 'Private note')}</label>
-      <p className="text-[13px] text-muted">{tx('শুধু ম্যানেজার ও মালিক দেখতে পাবেন। গ্রাহক দেখেন না।', 'Only managers and owners see this. The customer does not.')}</p>
+      <p className="text-[13px] text-muted">{tx('শুধু ম্যানেজার ও অ্যাডমিন দেখতে পাবেন। গ্রাহক দেখেন না।', 'Only managers and admins see this. The customer does not.')}</p>
       <textarea
         id="note"
         rows={4}
@@ -220,13 +220,15 @@ function NoteCard({ id, note }: { id: string; note: string | null }) {
 
 function Loaded({ data }: { data: AdminCustomerDto }) {
   const { tx, l, n } = useI18n();
+  const can = useCan();
   const inactiveDays = useAdminSettings().settings?.inactiveAfterDays ?? DEFAULT_SETTINGS.inactiveAfterDays;
   const shop = useProgram();
   const { row, profile, card, program, stats } = data;
   const view = useMemo(() => toCustomer(row), [row]);
   const total = program.total;
 
-  const joinedVia: Text = profile.joinedBranch ?? (profile.joinedVia === 'management' ? { bn: 'ম্যানেজমেন্ট', en: 'Management' } : profile.joinedVia === 'counter' ? { bn: 'কাউন্টার', en: 'Counter' } : { bn: 'অ্যাপ', en: 'App' });
+  const joinedVia: Text = profile.joinedBranch ?? (profile.joinedVia === 'management' ? { bn: 'ম্যানেজমেন্ট', en: 'Management' } : profile.joinedVia === 'counter' ? { bn: 'কাউন্টার', en: 'Counter' } : { bn: 'নিজে সাইন আপ', en: 'Signed up themselves' });
+  const { createdBy } = profile;
   const since = fullDate(profile.joinedAt);
   const gap = stats.averageGapDays;
 
@@ -252,11 +254,14 @@ function Loaded({ data }: { data: AdminCustomerDto }) {
               <dt className="text-muted">{tx('মোবাইল', 'Mobile')}</dt><dd className="break-words font-bold">{view.phone}</dd>
               <dt className="text-muted">{tx('সদস্য নম্বর', 'Member no.')}</dt><dd className="font-bold">{memberCode(row.memberNo)}</dd>
               <dt className="text-muted">{tx('জন্মদিন', 'Birthday')}</dt><dd className="font-bold">{profile.birthday ? l(birthdayText(profile.birthday)) : '—'}</dd>
+              <dt className="text-muted">{tx('অ্যাকাউন্ট খুলেছেন', 'Created by')}</dt><dd className="break-words font-bold">{profile.joinedVia === 'self' ? tx('নিজে', 'Self') : createdBy ? `${createdBy.name} (${l(ROLE_TEXT[createdBy.role])})` : tx('স্টাফ', 'Staff')}</dd>
+              <dt className="text-muted">{tx('আউটলেট', 'Outlet')}</dt><dd className="break-words font-bold">{profile.joinedBranch ? l(profile.joinedBranch) : '—'}</dd>
               <dt className="text-muted">{tx('প্রিয় রিওয়ার্ড', 'Favourite reward')}</dt><dd className="font-bold">{stats.favouriteReward ? l(stats.favouriteReward) : '—'}</dd>
               <dt className="text-muted">{tx('অফার SMS', 'Offer SMS')}</dt><dd className="font-bold">{profile.smsConsent ? tx('সম্মতি দিয়েছেন', 'Agreed') : tx('সম্মতি দেননি', 'Not agreed')}</dd>
             </dl>
             <div className="flex basis-full flex-wrap gap-1.5">
               <Badge tone="ok">{stats.visits < 10 ? tx('নতুন', 'New') : tx('নিয়মিত', 'Regular')}</Badge>
+              {!profile.setupComplete && <Badge tone="info">{tx('প্রথমবারের সেটআপ বাকি', 'First-time setup not done')}</Badge>}
               {row.hasReadyVoucher && <Badge tone="warn">{tx('রিওয়ার্ড রেডি', 'Reward ready')}</Badge>}
               {row.status === 'inactive' && <Badge tone="danger">{tx(`${n(inactiveDays)} দিনে আসেননি`, `Not seen in ${inactiveDays} days`)}</Badge>}
             </div>
@@ -280,8 +285,8 @@ function Loaded({ data }: { data: AdminCustomerDto }) {
               {Array.from({ length: total }, (_, i) => <span key={i} className={cn('aspect-square rounded-full', i >= card.stamps && 'border-2 border-dashed')} style={i < card.stamps ? { background: shop.stampBg } : { borderColor: shop.dash }} />)}
             </div>
           </section>
-          <AdjustCard id={row.id} stamps={card.stamps} total={total} />
-          <NoteCard id={row.id} note={profile.note} />
+          {can('stamps.adjust') && <AdjustCard id={row.id} stamps={card.stamps} total={total} />}
+          {can('customers.edit') && <NoteCard id={row.id} note={profile.note} />}
         </div>
       </div>
     </>

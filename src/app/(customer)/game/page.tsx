@@ -2,26 +2,29 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeftRight, Ban, Gift, Play, Store, TriangleAlert } from 'lucide-react';
+import { ArrowLeftRight, ArrowUp, Gift, Play, Store, TriangleAlert, Trophy } from 'lucide-react';
 import { BrandPenguin } from '@/components/brand';
 import { EmptyState } from '@/components/empty-state';
+import { Leaderboard } from '@/components/game/leaderboard';
 import { CoinIcon, PenguinRun } from '@/components/game/penguin-run';
+import { sounds } from '@/components/game/sounds';
 import { PenguinLoader } from '@/components/penguin-loader';
 import { Button, Card } from '@/components/ui';
-import { useGame, gameApi } from '@/lib/api/game';
+import { useGame, useLeaderboard, gameApi } from '@/lib/api/game';
 import { errorText } from '@/lib/api/messages';
 import type { VoucherDto } from '@/lib/contracts/dto';
-import { rewardProgress } from '@/lib/domain/game';
+import { COIN_VALUES, rewardProgress } from '@/lib/domain/game';
 import { useI18n, type Text } from '@/lib/i18n';
 import { useWallet } from '@/lib/wallet';
 
 /**
- * Penguin Run's home screen: the coin balance and how far it is from the reward, the button to play, how to play, and
- * the reward to claim once there are enough coins. The run itself opens full screen over this page.
+ * Penguin Run's home screen: the button to play, the customer's coins and how far they are from the reward, the reward to
+ * claim once there are enough, this week's leaderboard, and how to play. The run itself opens full screen over this page.
  */
 export default function GamePage() {
   const { tx, l, n } = useI18n();
   const { data: game, error, isLoading, mutate } = useGame();
+  const board = useLeaderboard();
   const { refresh } = useWallet();
   const [playing, setPlaying] = useState(false);
   const [claiming, setClaiming] = useState(false);
@@ -66,9 +69,10 @@ export default function GamePage() {
 
   const rules = [
     { Icon: ArrowLeftRight, text: tx('বাঁ-ডানে সোয়াইপ বা ট্যাপ করে লেন বদলান, রাস্তার কয়েন তুলুন।', 'Swipe or tap left and right to change lanes and pick up coins.') },
+    { Icon: ArrowUp, text: tx('চলন্ত রিকশা, সিএনজি, বাস, রাস্তা পার হওয়া মানুষ আর গরু পাশ কাটান। গর্ত আর রাস্তার কাজের বোর্ড উপরে সোয়াইপ করে লাফিয়ে পার হন।', 'Run around moving rickshaws, CNGs and buses, people crossing, and cows. Swipe up to jump over potholes and road works.') },
     { Icon: Store, text: tx(`ChaJoy আউটলেটের সামনে সবুজ ম্যাটে পা দিন, পোস্টার দেখুন: +${n(game.adBonus)} কয়েন।`, `Step on the lime mat at a ChaJoy outlet and watch the poster: +${game.adBonus} coins.`) },
     { Icon: TriangleAlert, text: tx(`আউটলেট মিস করলে −${n(game.missPenalty)} কয়েন।`, `Miss an outlet and lose ${game.missPenalty} coins.`) },
-    { Icon: Ban, text: tx('রিকশা, সিএনজি, বাস, গর্ত আর গরু থেকে সাবধান!', 'Dodge rickshaws, CNGs, buses, potholes and cows!') },
+    { Icon: Trophy, text: tx('কয়েনই আপনার পয়েন্ট। জমিয়ে রিওয়ার্ড নিন, আর সপ্তাহের সেরাদের তালিকায় উঠুন!', 'Coins are your points. Save them up for the reward, and climb the weekly leaderboard.') },
   ];
 
   return (
@@ -86,7 +90,7 @@ export default function GamePage() {
           </div>
           <BrandPenguin size={110} priority className="shrink-0 drop-shadow-[0_6px_0_rgba(0,0,0,0.25)] motion-safe:animate-waddle" />
         </div>
-        <Button size="lg" onClick={() => setPlaying(true)} className="relative mt-5 w-full">
+        <Button size="lg" onClick={() => { sounds.unlock(); setPlaying(true); }} className="relative mt-5 w-full">
           <Play size={22} aria-hidden="true" />
           {tx('খেলা শুরু করুন', 'Play now')}
         </Button>
@@ -99,9 +103,9 @@ export default function GamePage() {
             <p className="text-[14px] font-semibold text-muted">{tx('আপনার কয়েন', 'Your coins')}</p>
             <p className="flex items-center gap-2 font-display text-[36px] font-bold leading-none"><CoinIcon size={32} />{n(game.balance)}</p>
           </div>
-          <div className="text-right text-[13px] text-muted">
+          <div className="shrink-0 text-right text-[13px] text-muted">
             <p>{tx(`সেরা রান: ${n(game.best)} মি`, `Best run: ${n(game.best)} m`)}</p>
-            <p>{tx(`আজ রাস্তা থেকে: ${n(game.earnedToday)} / ${n(game.dailyCap)}`, `From the road today: ${n(game.earnedToday)} / ${n(game.dailyCap)}`)}</p>
+            {game.dailyCap > 0 && <p>{tx(`আজ রাস্তা থেকে: ${n(game.earnedToday)} / ${n(game.dailyCap)}`, `From the road today: ${n(game.earnedToday)} / ${n(game.dailyCap)}`)}</p>}
           </div>
         </div>
 
@@ -140,9 +144,15 @@ export default function GamePage() {
         )}
       </Card>
 
+      <Leaderboard data={board.data} error={board.error} onRetry={() => void board.mutate()} />
+
       <Card className="flex flex-col gap-3">
         <h2 className="text-lg font-bold">{tx('কীভাবে খেলবেন', 'How to play')}</h2>
         <ul className="flex flex-col gap-3">
+          <li className="flex items-center gap-3 rounded-2xl bg-surface2 px-3 py-2.5 text-[15px]">
+            <span className="flex shrink-0 items-center gap-1">{COIN_VALUES.map((v) => <CoinIcon key={v} value={v} size={v === 1 ? 22 : v === 5 ? 26 : 30} />)}</span>
+            <span>{tx(`সোনালি কয়েন ${n(1)}, সবুজ ${n(5)} আর গোলাপি ${n(10)} কয়েনের সমান।`, 'Gold coins are worth 1, green 5 and pink 10.')}</span>
+          </li>
           {rules.map(({ Icon, text }) => (
             <li key={text} className="flex items-start gap-3 text-[15px]">
               <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand-ink"><Icon size={18} aria-hidden="true" /></span>
@@ -150,7 +160,7 @@ export default function GamePage() {
             </li>
           ))}
         </ul>
-        <p className="text-[13px] text-muted">{tx(`দিনে রাস্তা থেকে সর্বোচ্চ ${n(game.dailyCap)} কয়েন গোনা হয়। রিওয়ার্ড নেওয়ার পর ${n(game.rewardValidDays)} দিনের মধ্যে ব্যবহার করুন।`, `Up to ${n(game.dailyCap)} road coins count each day. Use the reward within ${game.rewardValidDays} days of claiming it.`)}</p>
+        <p className="text-[13px] text-muted">{tx(`কয়েন জমতে থাকে, প্রতি সপ্তাহে মুছে যায় না। রিওয়ার্ড নেওয়ার পর ${n(game.rewardValidDays)} দিনের মধ্যে ব্যবহার করুন।`, `Your coins add up from run to run and do not start again each week. Use the reward within ${game.rewardValidDays} days of claiming it.`)}</p>
       </Card>
 
       {playing && (
@@ -159,6 +169,7 @@ export default function GamePage() {
           onClose={() => {
             setPlaying(false);
             void mutate();
+            void board.mutate();
           }}
         />
       )}

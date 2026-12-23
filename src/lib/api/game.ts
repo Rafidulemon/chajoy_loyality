@@ -4,12 +4,15 @@
  * by the server, which also caps what it credits (src/lib/domain/game.ts).
  */
 import useSWR from 'swr';
-import type { AdCompleteDto, AdStartDto, GameClaimDto, GameStateDto, RunResultDto, RunStartDto } from '@/lib/contracts/game';
+import type { AdCompleteDto, AdStartDto, GameClaimDto, GameStateDto, LeaderboardDto, RunResultDto, RunStartDto } from '@/lib/contracts/game';
 import { api } from './client';
 
 export const GAME_STATE_KEY = '/api/me/game';
 
 export const useGame = () => useSWR<GameStateDto>(GAME_STATE_KEY);
+
+/** This week's top scorers and the customer's own place. */
+export const useLeaderboard = () => useSWR<LeaderboardDto>('/api/me/game/leaderboard');
 
 export const gameApi = {
   start: () => api.post<RunStartDto>('/api/me/game/runs'),

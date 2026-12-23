@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ImagePlus, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Gift, ImagePlus, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { OwnerHeader } from '@/components/owner-header';
 import { PosterAd } from '@/components/poster-ad';
 import { Badge, Button, Card, Field, Notice, Stepper, Switch, inputClass } from '@/components/ui';
@@ -378,6 +378,8 @@ export default function GameAdminPage() {
   );
 }
 
+type NumberKey = 'coinTarget' | 'adBonus' | 'missPenalty' | 'dailyCoinCap' | 'rewardValidDays';
+
 /** The reward and the rules. The owner edits them; a manager sees them. */
 function GameSettingsCard({ data, error, canEdit, onSaved }: { data?: AdminGameDto; error?: unknown; canEdit: boolean; onSaved: (d: AdminGameDto) => void }) {
   const { tx, l, n } = useI18n();
@@ -399,18 +401,20 @@ function GameSettingsCard({ data, error, canEdit, onSaved }: { data?: AdminGameD
     setForm((f) => (f ? { ...f, [key]: value } : f));
     setMessage(null);
   };
-  const num = (key: 'coinTarget' | 'adBonus' | 'missPenalty' | 'dailyCoinCap' | 'rewardValidDays', raw: string) => {
-    const limits = GAME_LIMITS[key];
-    set(key, Math.min(limits.max, Math.max(limits.min, Math.round(Number(raw) || limits.min))));
+  const num = (key: NumberKey, raw: string) => {
+    // Anything up to the most can be typed; the least is applied on leaving the field, or no long number could be entered.
+    set(key, Math.min(GAME_LIMITS[key].max, Math.max(0, Math.round(Number(raw) || 0))));
   };
+  const settle = (f: GameSettings, key: NumberKey) => Math.max(GAME_LIMITS[key].min, f[key]);
 
   const save = async () => {
     if (saving) return;
     setSaving(true);
     setMessage(null);
     try {
-      // Bangla is optional: the English reward stands in for it. Both empty means no reward yet.
-      const body = { ...form, rewardEn: form.rewardEn.trim(), rewardBn: form.rewardBn.trim() || form.rewardEn.trim() };
+      // One language is enough: it stands in for the other. Both empty means no reward yet.
+      const numbers = Object.fromEntries((['coinTarget', 'adBonus', 'missPenalty', 'dailyCoinCap', 'rewardValidDays'] as const).map((k) => [k, settle(form, k)]));
+      const body = { ...form, ...numbers, rewardEn: form.rewardEn.trim() || form.rewardBn.trim(), rewardBn: form.rewardBn.trim() || form.rewardEn.trim() };
       const saved = await api.put<AdminGameDto>(GAME_KEYS.game, body);
       setForm(saved.settings);
       onSaved(saved);
@@ -422,9 +426,9 @@ function GameSettingsCard({ data, error, canEdit, onSaved }: { data?: AdminGameD
     }
   };
 
-  const numberField = (id: string, key: 'coinTarget' | 'adBonus' | 'missPenalty' | 'dailyCoinCap' | 'rewardValidDays', label: string, hint: string) => (
+  const numberField = (id: string, key: NumberKey, label: string, hint: string) => (
     <Field id={id} label={label} hint={hint}>
-      <input id={id} type="number" inputMode="numeric" min={GAME_LIMITS[key].min} max={GAME_LIMITS[key].max} value={form[key]} onChange={(e) => num(key, e.target.value)} className={inputClass} />
+      <input id={id} type="number" inputMode="numeric" min={GAME_LIMITS[key].min} max={GAME_LIMITS[key].max} value={form[key] || (GAME_LIMITS[key].min > 0 ? '' : 0)} onChange={(e) => num(key, e.target.value)} onBlur={() => setForm((f) => (f ? { ...f, [key]: settle(f, key) } : f))} className={inputClass} />
     </Field>
   );
 
@@ -436,19 +440,39 @@ function GameSettingsCard({ data, error, canEdit, onSaved }: { data?: AdminGameD
       </div>
       {!canEdit && <p className="text-[13px] text-muted">{tx('শুধু মালিক এগুলো বদলাতে পারেন।', 'Only the owner can change these.')}</p>}
       <fieldset disabled={!canEdit || saving} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-4">
-          <Field id="g-reward-en" label={tx('রিওয়ার্ড (ইংরেজি)', 'Reward (English)')} hint={tx('ভাউচারে এটাই লেখা থাকবে', 'What the voucher will say')}>
-            <input id="g-reward-en" maxLength={80} value={form.rewardEn} onChange={(e) => set('rewardEn', e.target.value)} placeholder="A free scoop of ice cream" className={inputClass} />
-          </Field>
-          <Field id="g-reward-bn" label={tx('রিওয়ার্ড (বাংলা)', 'Reward (Bangla)')} hint={tx('ঐচ্ছিক', 'Optional')}>
-            <input id="g-reward-bn" maxLength={80} value={form.rewardBn} onChange={(e) => set('rewardBn', e.target.value)} className={inputClass} />
-          </Field>
-          {numberField('g-target', 'coinTarget', tx('রিওয়ার্ডের জন্য কয়েন', 'Coins for the reward'), tx(`${n(GAME_LIMITS.coinTarget.min)} থেকে`, `from ${n(GAME_LIMITS.coinTarget.min)}`))}
-          {numberField('g-valid', 'rewardValidDays', tx('রিওয়ার্ডের মেয়াদ (দিন)', 'Reward valid for (days)'), tx('নেওয়ার দিন থেকে', 'from the day it is claimed'))}
-          {numberField('g-bonus', 'adBonus', tx('পোস্টার দেখার বোনাস', 'Bonus for watching a poster'), tx('কয়েন, পুরো সময় দেখলে', 'coins, when watched to the end'))}
-          {numberField('g-miss', 'missPenalty', tx('আউটলেট মিস করলে কাটা যাবে', 'Taken for missing an outlet'), tx('কয়েন, ব্যালান্স ০-এর নিচে যায় না', 'coins, never below a 0 balance'))}
-          {numberField('g-cap', 'dailyCoinCap', tx('দিনে রাস্তার কয়েনের সীমা', 'Road coins per day, at most'), tx('প্রতি গ্রাহক; বোনাস আলাদা', 'per customer; bonuses are extra'))}
-        </div>
+        <section aria-labelledby="g-goal" className="flex flex-col gap-3 rounded-2xl bg-surface2 p-4">
+          <h3 id="g-goal" className="flex items-center gap-2 font-bold"><Gift size={18} aria-hidden="true" className="text-brand-ink" />{tx('লক্ষ্য ও তার রিওয়ার্ড', 'The goal and its reward')}</h3>
+          {/* Both languages, so changing one and forgetting the other is seen before saving. */}
+          <div className="rounded-xl bg-surface px-3 py-2.5 text-[14px]">
+            {form.rewardEn.trim() || form.rewardBn.trim() ? (
+              <>
+                <p>{tx(`${n(settle(form, 'coinTarget'))} কয়েন জমলে গ্রাহক পাবেন, ${n(settle(form, 'rewardValidDays'))} দিনের মধ্যে ব্যবহারের জন্য:`, `At ${n(settle(form, 'coinTarget'))} coins a customer gets this, to use within ${n(settle(form, 'rewardValidDays'))} days:`)}</p>
+                <p className="mt-1 font-bold">{form.rewardEn.trim() || form.rewardBn.trim()}</p>
+                <p lang="bn" className="font-bold">{form.rewardBn.trim() || form.rewardEn.trim()}</p>
+              </>
+            ) : (
+              <p>{tx('রিওয়ার্ড লেখা নেই: গ্রাহকেরা কয়েন জমাতে পারবেন, কিন্তু কিছু নিতে পারবেন না।', 'No reward is set: customers can save coins, but there is nothing to claim.')}</p>
+            )}
+          </div>
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-4">
+            {numberField('g-target', 'coinTarget', tx('লক্ষ্য (কয়েন)', 'Goal (coins)'), tx(`${n(form.coinTarget)} কয়েন`, `${n(form.coinTarget)} coins`))}
+            {numberField('g-valid', 'rewardValidDays', tx('রিওয়ার্ডের মেয়াদ (দিন)', 'Reward valid for (days)'), tx('নেওয়ার দিন থেকে', 'from the day it is claimed'))}
+            <Field id="g-reward-en" label={tx('রিওয়ার্ড (ইংরেজি)', 'Reward (English)')} hint={tx('অ্যাপ ইংরেজিতে থাকলে গ্রাহক এটি দেখবেন', 'What customers see with the app in English')}>
+              <input id="g-reward-en" maxLength={80} value={form.rewardEn} onChange={(e) => set('rewardEn', e.target.value)} placeholder="A free scoop of ice cream" className={inputClass} />
+            </Field>
+            <Field id="g-reward-bn" label={tx('রিওয়ার্ড (বাংলা)', 'Reward (Bangla)')} hint={tx('অ্যাপ বাংলায় থাকলে এটি দেখবেন। খালি রাখলে ইংরেজিটাই দেখাবে।', 'What they see in Bangla. Leave it empty to use the English.')}>
+              <input id="g-reward-bn" maxLength={80} value={form.rewardBn} onChange={(e) => set('rewardBn', e.target.value)} className={inputClass} />
+            </Field>
+          </div>
+        </section>
+        <section aria-labelledby="g-rules" className="flex flex-col gap-3">
+          <h3 id="g-rules" className="font-bold">{tx('কয়েনের নিয়ম', 'Coin rules')}</h3>
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-4">
+            {numberField('g-bonus', 'adBonus', tx('পোস্টার দেখার বোনাস', 'Bonus for watching a poster'), tx('কয়েন, পুরো সময় দেখলে', 'coins, when watched to the end'))}
+            {numberField('g-miss', 'missPenalty', tx('আউটলেট মিস করলে কাটা যাবে', 'Taken for missing an outlet'), tx('কয়েন, ব্যালান্স ০-এর নিচে যায় না', 'coins, never below a 0 balance'))}
+            {numberField('g-cap', 'dailyCoinCap', tx('দিনে রাস্তার কয়েনের সীমা', 'Road coins per day, at most'), tx('প্রতি গ্রাহক; ০ মানে কোনো সীমা নেই', 'per customer; 0 means no limit'))}
+          </div>
+        </section>
       </fieldset>
       {message && <p role={message.ok ? 'status' : 'alert'} className={cn('text-[13px] font-semibold', message.ok ? 'text-brand-ink' : 'text-danger')}>{l(message.text)}</p>}
       {canEdit && <Button onClick={() => void save()} disabled={saving}>{saving ? tx('সেভ হচ্ছে…', 'Saving…') : tx('সেভ করুন', 'Save game settings')}</Button>}

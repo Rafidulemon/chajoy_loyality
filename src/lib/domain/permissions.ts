@@ -84,3 +84,17 @@ export const needsSignInCode = (role: StaffRole): boolean => role !== 'CASHIER';
 
 /** Managers and admins see any customer's full number. Cashiers and branch owners see it masked at the counter (NF-08). */
 export const seesFullPhone = (role: StaffRole): boolean => MANAGEMENT.includes(role);
+
+/**
+ * The outlets ticked in the staff form: what was picked so far, or where the form starts while nothing is (`picked` is null).
+ * A cashier has exactly one, so the form starts at the main outlet. Everyone else who is tied to outlets starts with none
+ * ticked, unless there is only one: an outlet nobody chose must never be handed out by accident.
+ */
+export function formOutlets(role: StaffRole, picked: string[] | null, outlets: { id: string; main?: boolean }[]): string[] {
+  if (seesAllOutlets(role)) return [];
+  if (role === 'CASHIER') {
+    const start = (outlets.find((o) => o.main) ?? outlets[0])?.id;
+    return picked?.length ? picked.slice(0, 1) : start ? [start] : [];
+  }
+  return picked ?? (outlets.length === 1 ? [outlets[0].id] : []);
+}

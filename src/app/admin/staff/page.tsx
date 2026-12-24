@@ -14,7 +14,7 @@ import { useSession } from '@/lib/api/session';
 import type { StaffRowDto } from '@/lib/contracts/admin';
 import type { StaffRoleDto } from '@/lib/contracts/dto';
 import { passwordProblem, PASSWORD_MIN, type PasswordProblem } from '@/lib/domain/password';
-import { manageableRoles, seesAllOutlets, type StaffRole } from '@/lib/domain/permissions';
+import { formOutlets, manageableRoles, seesAllOutlets, type StaffRole } from '@/lib/domain/permissions';
 import { formatPhone, normalizePhone } from '@/lib/domain/phone';
 import { avatarColor, bnDigits, initialOf, relativeDays } from '@/lib/format';
 import { useI18n, type Text } from '@/lib/i18n';
@@ -68,7 +68,7 @@ function StaffForm({ staff, roles, outlets, outletsLoading, onSaved, onClose }: 
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<StaffRoleDto>(staff?.role ?? 'cashier');
-  /** The outlets ticked so far. Null until one is picked, so the main (or only) outlet is the starting choice once the outlets have loaded. */
+  /** The outlets ticked so far. Null until one is picked, so `formOutlets` can decide where the form starts once the outlets have loaded. */
   const [picked, setPicked] = useState<string[] | null>(staff && !allOutlets(staff.role) ? staff.branches.map((b) => b.id) : null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<Text | null>(null);
@@ -78,9 +78,7 @@ function StaffForm({ staff, roles, outlets, outletsLoading, onSaved, onClose }: 
     card.current?.scrollIntoView({ block: 'nearest' });
   }, []);
 
-  const startId = (outlets.find((b) => b.main) ?? outlets[0])?.id;
-  const chosen = picked ?? (startId ? [startId] : []);
-  const selected = allOutlets(role) ? [] : role === 'cashier' ? chosen.slice(0, 1) : chosen;
+  const selected = formOutlets(toRole(role), picked, outlets);
   const change = <T,>(set: (value: T) => void) => (value: T) => {
     set(value);
     setError(null);
